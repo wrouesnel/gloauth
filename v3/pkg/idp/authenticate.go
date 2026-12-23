@@ -73,7 +73,7 @@ type LDAPAuthenticator struct {
 }
 
 // userAttributes are read from a user's entry.
-var userAttributes = []string{"uid", "cn", "displayName", "givenName", "sn", "mail", "memberOf",
+var userAttributes = []string{"uid", "cn", "sAMAccountName", "displayName", "givenName", "sn", "mail", "memberOf",
 	"accountStatus", "userAccountControl"}
 
 // bindDN is what username binds as.
@@ -117,7 +117,7 @@ func (a *LDAPAuthenticator) Authenticate(ctx context.Context, username, password
 	if len(entries) != 1 {
 		return nil, fmt.Errorf("reading %s's entry: found %d entries", username, len(entries))
 	}
-	return identityFromEntry(username, entries[0]), nil
+	return a.identityFromEntry(username, entries[0]), nil
 }
 
 // CanLookUp says whether there is a lookup account.
@@ -151,7 +151,7 @@ func (a *LDAPAuthenticator) LookUp(ctx context.Context, username string) (*Ident
 	case disabled(entries[0]):
 		return nil, ErrAccountGone
 	}
-	return identityFromEntry(username, entries[0]), nil
+	return a.identityFromEntry(username, entries[0]), nil
 }
 
 // connect dials the server. Calling done closes the connection.
@@ -219,9 +219,11 @@ func (a *LDAPAuthenticator) timeout() time.Duration {
 	return a.Timeout
 }
 
-func identityFromEntry(username string, e *ldap.Entry) *Identity {
+// identityFromEntry is who the user typed as username is. Their name is as their entry
+// has it, so it doesn't depend on the case it was typed in.
+func (a *LDAPAuthenticator) identityFromEntry(username string, e *ldap.Entry) *Identity {
 	id := &Identity{
-		Username:  username,
+		Username:  canonicalUsername(username, e, a.NameAttribute, "uid", "sAMAccountName", "cn"),
 		Name:      firstOf(e.GetAttributeValue("displayName"), e.GetAttributeValue("cn")),
 		GivenName: e.GetAttributeValue("givenName"),
 		Surname:   e.GetAttributeValue("sn"),
@@ -233,6 +235,19 @@ func identityFromEntry(username string, e *ldap.Entry) *Identity {
 		}
 	}
 	return id
+}
+
+// canonicalUsername is the value of the first of attrs in the entry that is username
+// in some case, or else username in lower case.
+func canonicalUsername(username string, e *ldap.Entry, attrs ...string) string {
+	for _, attr := range attrs {
+		for _, v := range e.GetAttributeValues(attr) {
+			if strings.EqualFold(v, username) {
+				return v
+			}
+		}
+	}
+	return strings.ToLower(username)
 }
 
 // firstRDNValue returns "admins" for "ou=admins,ou=groups,dc=example,dc=com".
