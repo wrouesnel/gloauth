@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 	"time"
@@ -56,5 +57,56 @@ func TestDeeplyNestedMessage(t *testing.T) {
 		t.Fatalf("the server stopped accepting connections: %v", err)
 	} else {
 		c.Close()
+	}
+}
+
+// An LDAP server asked for StartTLS that can't load its certificate stops, as one
+// asked for LDAPS does, rather than serving passwords in the clear while
+// advertising StartTLS it can't do.
+func TestStartTLSWithoutCertificate(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := listener.Addr().String()
+	listener.Close()
+	dir := t.TempDir()
+	// Files that exist, but don't hold a certificate and key.
+	for _, name := range []string{"bad.crt", "bad.key"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("not PEM\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	configPath := filepath.Join(dir, "starttls.cfg")
+	if err := os.WriteFile(configPath, []byte(fmt.Sprintf(`[ldap]
+  enabled = true
+  listen = %q
+  tls = true
+  tlsCertPath = %q
+  tlsKeyPath = %q
+[ldaps]
+  enabled = false
+[backend]
+  datastore = "config"
+  baseDN = "dc=glauth,dc=com"
+`, addr, filepath.Join(dir, "bad.crt"), filepath.Join(dir, "bad.key"))), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(gloauthBinary(), "-c", configPath)
+	cmd.Stderr, cmd.Stdout = t.Output(), t.Output()
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	exited := make(chan error, 1)
+	go func() { exited <- cmd.Wait() }()
+	select {
+	case err := <-exited:
+		if err == nil {
+			t.Fatal("the server exited successfully without its StartTLS certificate")
+		}
+	case <-time.After(3 * time.Second):
+		_ = cmd.Process.Kill()
+		<-exited
+		t.Fatal("the server kept running without its StartTLS certificate")
 	}
 }
