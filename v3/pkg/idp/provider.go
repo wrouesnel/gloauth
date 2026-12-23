@@ -176,6 +176,8 @@ func New(cfg config.OIDC, auth Authenticator, log zerolog.Logger) (*Provider, er
 	p.adminRoutes(mux)
 	mux.Handle("GET /static/", p.ui.static())
 	ophandler := withRedirects(p.op)
+	mux.Handle("/authorize", p.withBrowser(ophandler))
+	mux.Handle("/authorize/callback", p.authCallback(ophandler))
 	mux.Handle("/end_session", p.endSession(ophandler))
 	mux.Handle("/", ophandler)
 	var h http.Handler = mux

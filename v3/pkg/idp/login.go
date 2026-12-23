@@ -1,6 +1,7 @@
 package idp
 
 import (
+	"context"
 	"crypto/subtle"
 	"errors"
 	"net"
@@ -16,6 +17,8 @@ import (
 const (
 	sessionCookie = "gloauth_session"
 	csrfCookie    = "gloauth_csrf"
+	// browserCookie identifies the browser an auth request was started in.
+	browserCookie = "gloauth_browser"
 	// legacySessionCookie held the session before gloauth was renamed. It is still
 	// read, so the rename doesn't sign everyone out.
 	legacySessionCookie = "glauth_session"
@@ -161,6 +164,11 @@ func (p *Provider) loginRequest(w http.ResponseWriter, r *http.Request, id strin
 	req, err := p.store.authRequest(id)
 	if err != nil {
 		p.message(w, http.StatusBadRequest, "Sign-in expired", "This sign-in link has expired. Go back to the application and start again.")
+		return nil, nil, false
+	}
+	if !req.startedBy(browserID(r)) {
+		p.message(w, http.StatusBadRequest, "Sign-in started elsewhere",
+			"This sign-in link was started in another browser. Go back to the application and sign in from there.")
 		return nil, nil, false
 	}
 	c, err := p.lookupClient(req.clientID)
@@ -321,6 +329,49 @@ func (p *Provider) loggedOut(w http.ResponseWriter, _ *http.Request) {
 func (p *Provider) endSession(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p.clearSession(w, r)
+		next.ServeHTTP(w, r)
+	})
+}
+
+type browserKey struct{}
+
+// browserID is the ID the browser was given when it started an auth request.
+func browserID(r *http.Request) string {
+	if cookie, err := r.Cookie(browserCookie); err == nil {
+		return cookie.Value
+	}
+	return ""
+}
+
+// withBrowser gives the browser starting an auth request an ID, if it hasn't one,
+// for CreateAuthRequest to record, so that a sign-in link sent to someone else's
+// browser can't be completed there.
+func (p *Provider) withBrowser(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		id := browserID(r)
+		if len(id) < 32 {
+			id = randomID()
+			http.SetCookie(w, &http.Cookie{
+				Name:     browserCookie,
+				Value:    id,
+				Path:     p.basePath + "/",
+				HttpOnly: true,
+				Secure:   p.secureCookies(),
+				SameSite: http.SameSiteLaxMode,
+			})
+		}
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), browserKey{}, id)))
+	})
+}
+
+// authCallback lets only the browser that started a completed auth request collect
+// its code, and only once.
+func (p *Provider) authCallback(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := p.store.collectAuthRequest(r.URL.Query().Get("id"), browserID(r)); err != nil {
+			p.message(w, http.StatusBadRequest, "Sign-in expired", "This sign-in link has expired. Go back to the application and start again.")
+			return
+		}
 		next.ServeHTTP(w, r)
 	})
 }

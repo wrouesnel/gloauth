@@ -3,6 +3,7 @@ package idp
 import (
 	"context"
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/base64"
 	"errors"
 	"slices"
@@ -134,6 +135,11 @@ type authRequest struct {
 	user       *Identity // set once the user has signed in
 	authTime   time.Time
 	sessionKey string
+
+	// browser is the browser that started the request: only it may sign in to it,
+	// and collect its code, once.
+	browser   string
+	collected bool
 }
 
 func (r *authRequest) GetID() string                         { return r.id }
@@ -470,6 +476,24 @@ func (s *storage) completeAuthRequest(id string, sess *session, now time.Time) e
 	return nil
 }
 
+// collectAuthRequest lets the browser that started a completed auth request collect
+// its code, once.
+func (s *storage) collectAuthRequest(id, browser string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, ok := s.authRequests[id]
+	if !ok || r.user == nil || r.collected || !r.startedBy(browser) {
+		return errNotFound
+	}
+	r.collected = true
+	return nil
+}
+
+// startedBy reports whether the browser with this ID started the request.
+func (r *authRequest) startedBy(browser string) bool {
+	return r.browser != "" && subtle.ConstantTimeCompare([]byte(r.browser), []byte(browser)) == 1
+}
+
 func (s *storage) authRequest(id string) (*authRequest, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -484,9 +508,11 @@ func (s *storage) authRequest(id string) (*authRequest, error) {
 
 var _ op.Storage = (*storage)(nil)
 
-func (s *storage) CreateAuthRequest(_ context.Context, req *oidc.AuthRequest, _ string) (op.AuthRequest, error) {
+func (s *storage) CreateAuthRequest(ctx context.Context, req *oidc.AuthRequest, _ string) (op.AuthRequest, error) {
+	browser, _ := ctx.Value(browserKey{}).(string)
 	r := &authRequest{
 		id:           randomID(),
+		browser:      browser,
 		created:      time.Now(),
 		clientID:     req.ClientID,
 		redirectURI:  req.RedirectURI,
