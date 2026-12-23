@@ -113,7 +113,7 @@ func ColumnExists(db *sql.DB, tableName string, columnName string) bool {
 
 func otlpDriverAttribute(backend SqlBackend) attribute.KeyValue {
 	switch backend.GetDriverName() {
-	case "sqlite3":
+	case "sqlite", "sqlite3":
 		return semconv.DBSystemSqlite
 	case "postgres":
 		return semconv.DBSystemPostgreSQL
