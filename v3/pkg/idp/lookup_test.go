@@ -93,3 +93,20 @@ func TestUsernameCase(t *testing.T) {
 		}
 	}
 }
+
+// A lookup account that can't see the users, by a wrong base DN or missing search
+// rights, mustn't make them look deleted, which would sign them all out.
+func TestLookupMisconfigured(t *testing.T) {
+	url := startLDAP(t)
+	ctx := context.Background()
+	for name, a := range map[string]*LDAPAuthenticator{
+		"wrong base DN": {URL: url, BaseDN: "dc=wrong,dc=com", NameAttribute: "cn",
+			LookupBindDN: "cn=searcher,dc=example,dc=com", LookupPassword: "correct horse"},
+		"no search rights": {URL: url, BaseDN: "dc=example,dc=com", NameAttribute: "cn",
+			LookupBindDN: "cn=alice,dc=example,dc=com", LookupPassword: "correct horse"},
+	} {
+		if _, err := a.LookUp(ctx, "searcher"); err == nil || errors.Is(err, ErrAccountGone) {
+			t.Errorf("%s: got %v, want an error other than ErrAccountGone", name, err)
+		}
+	}
+}
