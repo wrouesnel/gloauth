@@ -10,13 +10,18 @@ import (
 	"github.com/wrouesnel/gloauth/v3/pkg/assets"
 )
 
+// serveMux is what the API's endpoints are registered on and served from: the
+// default mux, which the binary also registers statsviz's on. Tests replace it,
+// since endpoints can only be registered on a mux once.
+var serveMux = func() *http.ServeMux { return http.DefaultServeMux }
+
 // RunAPI provides a basic REST API.
 func RunAPI(opts ...Option) {
 	options := newOptions(opts...)
 	log := options.Logger
 	cfg := options.Config
 
-	router := http.DefaultServeMux
+	router := serveMux()
 
 	assets.NewAPI(log).RegisterEndpoints(router)
 	monitoring.NewAPI(log).RegisterEndpoints(router)
@@ -30,7 +35,7 @@ func RunAPI(opts ...Option) {
 			log.Error().Err(err).Msg("error loading the HTTPS server's certificate")
 			return
 		}
-		srv := &http.Server{Addr: cfg.Listen, TLSConfig: &tls.Config{GetCertificate: keypair.GetCertificate}} //nolint:gosec // as http.ListenAndServeTLS did
+		srv := &http.Server{Addr: cfg.Listen, Handler: router, TLSConfig: &tls.Config{GetCertificate: keypair.GetCertificate}} //nolint:gosec // as http.ListenAndServeTLS did
 		if err := srv.ListenAndServeTLS("", ""); err != nil {
 			log.Error().Err(err).Msg("error starting HTTPS server")
 		}
@@ -41,7 +46,7 @@ func RunAPI(opts ...Option) {
 	log.Info().Str("address", cfg.Listen).Msg("Starting HTTP server")
 	monitoring.NewCollector(fmt.Sprintf("http://%s/debug/vars", cfg.Listen))
 
-	if err := http.ListenAndServe(cfg.Listen, nil); err != nil {
+	if err := http.ListenAndServe(cfg.Listen, router); err != nil {
 		log.Error().Err(err).Msg("error starting HTTP server")
 	}
 
