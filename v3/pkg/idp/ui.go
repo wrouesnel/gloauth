@@ -46,7 +46,7 @@ type pageData struct {
 func newUI(branding config.OIDCBranding) (*ui, error) {
 	u := &ui{pages: map[string]*template.Template{}, branding: branding}
 	builtin, err := fs.Sub(builtinUI, "ui/templates")
-	if err != nil {
+	if err != nil { // coverage:ignore: fs.Sub only fails for an invalid path, and this one is constant
 		return nil, err
 	}
 	for _, name := range pageNames {
