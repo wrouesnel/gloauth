@@ -28,6 +28,9 @@ import (
 
 var configattributematcher = regexp.MustCompile(`(?i)\((?P<attribute>[a-zA-Z0-9]+)\s*=\s*(?P<value>.*)\)`)
 
+// exit ends the program when the database can't be used. Tests replace it.
+var exit = os.Exit
+
 type SqlBackend interface {
 	// Name used by database/sql when loading the driver
 	GetDriverName() string
@@ -71,12 +74,12 @@ func NewDatabaseHandler(sqlBackend SqlBackend, opts ...handler.Option) handler.H
 
 	if err != nil {
 		options.Logger.Error().Err(err).Msg(fmt.Sprintf("unable to open SQL database named '%s'", options.Backend.Database))
-		os.Exit(1)
+		exit(1)
 	}
 	err = db.Ping()
 	if err != nil {
 		options.Logger.Error().Err(err).Msg(fmt.Sprintf("unable to communicate with SQL database error: %s", options.Backend.Database))
-		os.Exit(1)
+		exit(1)
 	}
 
 	dbInfo := database{
