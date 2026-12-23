@@ -122,3 +122,31 @@ func TestStateFileUnusable(t *testing.T) {
 		t.Fatal("a state file that can't be opened was accepted")
 	}
 }
+
+// A token ended while the state file refused the deletion mustn't come back after
+// a restart: the deletion is tried again until it's done.
+func TestFailedDeletionRetried(t *testing.T) {
+	h := newHarness(t, adminConfig(t))
+	tokens := h.signInTo(testApp, "alice")
+	db := h.p.store.db.db
+	for _, table := range tables {
+		if _, err := db.Exec(`CREATE TRIGGER refuse_` + table + ` BEFORE DELETE ON ` + table +
+			` BEGIN SELECT RAISE(ABORT, 'disk trouble'); END`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.get("/logout")
+	for _, table := range tables {
+		if _, err := db.Exec(`DROP TRIGGER refuse_` + table); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.p.store.expire(timeNow())
+	h = h.restart()
+	if status := h.refreshStatus(testApp, tokens.RefreshToken); status == http.StatusOK {
+		t.Fatal("a refresh token ended while its deletion failed works again after a restart")
+	}
+	if status := h.userinfoStatus(tokens.AccessToken); status == http.StatusOK {
+		t.Fatal("an access token ended while its deletion failed works again after a restart")
+	}
+}
