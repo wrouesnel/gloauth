@@ -56,6 +56,32 @@ jobs:
 
   test:
     runs-on: ubuntu-latest
+    # The mysql and postgres backend tests use these servers, named by the
+    # GLOAUTH_TEST_*_DSN variables of the Test step.
+    services:
+      mysql:
+        image: mysql:8.4@sha256:40cbe63f35f4ebcf8261d4bf3eceabce8a7d0043fef38b36315206a0c91a60ea
+        env:
+          MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+          MYSQL_DATABASE: gloauth
+          MYSQL_USER: gloauth
+          MYSQL_PASSWORD: gloauth
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -ugloauth -pgloauth"
+          --health-interval 5s --health-timeout 5s --health-retries 30
+      postgres:
+        image: postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57
+        env:
+          POSTGRES_DB: gloauth
+          POSTGRES_USER: gloauth
+          POSTGRES_PASSWORD: gloauth
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U gloauth"
+          --health-interval 5s --health-timeout 5s --health-retries 30
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -68,6 +94,9 @@ jobs:
         run: sudo apt-get -qq update && sudo apt-get install -y ldap-utils
       - name: Test
         run: go run mage.go test
+        env:
+          GLOAUTH_TEST_MYSQL_DSN: gloauth:gloauth@tcp(127.0.0.1:3306)/gloauth
+          GLOAUTH_TEST_POSTGRES_DSN: postgres://gloauth:gloauth@127.0.0.1:5432/gloauth?sslmode=disable
       - name: Merge Coverage Files
         run: go run mage.go coverage
 
