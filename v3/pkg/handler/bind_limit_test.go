@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"sync"
 	"testing"
 
 	"github.com/rs/zerolog"
@@ -66,4 +67,34 @@ func TestFailedBindsCountTowardsLimit(t *testing.T) {
 			}
 		})
 	}
+}
+
+// addrConn is a connection from a given address.
+type addrConn struct {
+	net.Conn
+	addr net.Addr
+}
+
+func (c addrConn) RemoteAddr() net.Addr { return c.addr }
+
+// Connections are served concurrently, so the failed bind table must be safe to use
+// from many at once.
+func TestConcurrentBinds(t *testing.T) {
+	h := limitedBindHandler()
+	helper := NewLDAPOpsHelper(noop.NewTracerProvider().Tracer("bind-test"))
+	conn, peer := net.Pipe()
+	defer conn.Close()
+	defer peer.Close()
+	var wg sync.WaitGroup
+	for g := 0; g < 32; g++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := 0; i < 200; i++ {
+				c := addrConn{conn, &net.TCPAddr{IP: net.IPv4(10, byte(g), byte(i), 1), Port: 1000 + i}}
+				_, _ = helper.Bind(context.Background(), h, "cn=custom,dc=glauth,dc=com", "wrong", c)
+			}
+		}()
+	}
+	wg.Wait()
 }
