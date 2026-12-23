@@ -273,15 +273,58 @@ func TestRefreshGrace(t *testing.T) {
 	if retry.RefreshToken == lost.RefreshToken {
 		t.Fatal("the retry got the lost token again")
 	}
-
-	// After the grace period, only the newest token works.
-	h.endRefreshGrace()
-	for name, token := range map[string]string{"used": first.RefreshToken, "lost": lost.RefreshToken} {
-		if status, e := h.refreshError(token); status != http.StatusBadRequest || e != "invalid_grant" {
-			t.Fatalf("the %s token after the grace period: %d %s", name, status, e)
-		}
+	// The retry replaces the lost token, which the application never had.
+	if status, e := h.refreshError(lost.RefreshToken); status != http.StatusBadRequest || e != "invalid_grant" {
+		t.Fatalf("the lost token after the retry: %d %s", status, e)
 	}
-	h.refresh(retry.RefreshToken)
+}
+
+// A used refresh token turning up again, other than as one retry for a lost reply,
+// means two parties have it, so the sign-in ends.
+func TestRefreshReuse(t *testing.T) {
+	t.Run("after the grace period", func(t *testing.T) {
+		h := newHarnessWith(t, config.OIDC{}, newDirectory())
+		first := h.signInTo(testApp, "alice")
+		current := h.refresh(first.RefreshToken)
+		h.endRefreshGrace()
+		if status, e := h.refreshError(first.RefreshToken); status != http.StatusBadRequest || e != "invalid_grant" {
+			t.Fatalf("the used token: %d %s", status, e)
+		}
+		if status, _ := h.refreshError(current.RefreshToken); status == http.StatusOK {
+			t.Fatal("the sign-in went on after its used token turned up again")
+		}
+	})
+	t.Run("two parties taking turns", func(t *testing.T) {
+		h := newHarnessWith(t, config.OIDC{}, newDirectory())
+		first := h.signInTo(testApp, "alice")
+		app := h.refresh(first.RefreshToken)
+		thief, status := h.tryRefresh(first.RefreshToken)
+		if status != http.StatusOK {
+			return // refused outright: no second chain
+		}
+		if _, status := h.tryRefresh(app.RefreshToken); status == http.StatusOK {
+			t.Fatal("the application's token still worked after the thief's refresh")
+		}
+		if _, status := h.tryRefresh(thief.RefreshToken); status == http.StatusOK {
+			t.Fatal("the thief's token still works after the reuse was seen")
+		}
+	})
+	t.Run("one retry only", func(t *testing.T) {
+		h := newHarnessWith(t, config.OIDC{}, newDirectory())
+		first := h.signInTo(testApp, "alice")
+		h.refresh(first.RefreshToken)
+		h.refresh(first.RefreshToken)
+		if _, status := h.tryRefresh(first.RefreshToken); status == http.StatusOK {
+			t.Fatal("a used refresh token was retried twice")
+		}
+	})
+}
+
+// tryRefresh refreshes tokens for testApp, returning the status.
+func (h *harness) tryRefresh(refreshToken string) (tokenResponse, int) {
+	h.t.Helper()
+	status, tokens := h.token(url.Values{"grant_type": {"refresh_token"}, "refresh_token": {refreshToken}, "client_id": {testApp}})
+	return tokens, status
 }
 
 // endRefreshGrace ends the grace period of every used refresh token.
