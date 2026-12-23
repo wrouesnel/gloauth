@@ -1,7 +1,9 @@
-// Module for the build system (magefile.go). GLAuth itself is the v2 module.
+// Module for the build system (magefile.go). gloauth itself is the v3 module.
 module github.com/wrouesnel/gloauth/build
 
 go 1.27.1
+
+toolchain go1.27.5
 
 require (
 	github.com/integralist/go-findroot v0.0.0-20160518114804-ac90681525dc
