@@ -108,3 +108,29 @@ func TestKeypairReloads(t *testing.T) {
 		t.Fatal("loaded a missing certificate")
 	}
 }
+
+func TestLoadKeypairInvalid(t *testing.T) {
+	dir := t.TempDir()
+	certPath, keyPath := writeKeypair(t, dir, "invalid.example.test", time.Now())
+	write(t, keyPath, []byte("not a key"), time.Now())
+	if _, err := LoadKeypair(certPath, keyPath, zerolog.Nop()); err == nil {
+		t.Fatal("loaded a certificate with a broken key")
+	}
+}
+
+// While the files can't be looked at, as when a renewal replaces them, the
+// certificate already loaded is served.
+func TestKeypairKeepsServingWhenFilesGo(t *testing.T) {
+	dir := t.TempDir()
+	certPath, keyPath := writeKeypair(t, dir, "kept.example.test", time.Now().Add(-time.Hour))
+	k, err := LoadKeypair(certPath, keyPath, zerolog.Nop())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(certPath); err != nil {
+		t.Fatal(err)
+	}
+	if name := served(t, k); name != "kept.example.test" {
+		t.Fatalf("with the certificate gone, serving %s", name)
+	}
+}
