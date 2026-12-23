@@ -65,7 +65,7 @@ var (
 func main() {
 
 	if err := parseArgs(); err != nil {
-		fmt.Println("Could not parse command-line arguments")
+		fmt.Println("Could not parse command-line arguments") // coverage:ignore: parseArgs only fails on a mistake in the usage text; docopt exits itself on bad arguments
 		fmt.Println(err)
 		os.Exit(1)
 	}
@@ -95,7 +95,7 @@ func main() {
 	}
 
 	if err := copier.Copy(activeConfig, cfg); err != nil {
-		log.Info().Err(err).Msg("Could not save reloaded config. Holding on to old config")
+		log.Info().Err(err).Msg("Could not save reloaded config. Holding on to old config") // coverage:ignore: copier only fails on mismatched types, and these are both *config.Config
 	}
 
 	log = logging.InitLogging(activeConfig.Debug, activeConfig.Syslog, activeConfig.StructuredLog)
@@ -239,7 +239,7 @@ func startConfigWatcher() {
 
 	watcher, err := fsnotify.NewWatcher()
 	if err != nil {
-		log.Error().Err(err).Msg("could not start config-watcher")
+		log.Error().Err(err).Msg("could not start config-watcher") // coverage:ignore: only fails when the system is out of inotify instances
 		return
 	}
 
@@ -258,7 +258,7 @@ func startConfigWatcher() {
 					isChanged = true
 				}
 			case err := <-watcher.Errors:
-				log.Error().Err(err).Msg("watcher error")
+				log.Error().Err(err).Msg("watcher error") // coverage:ignore: inotify only reports errors such as its event queue overflowing
 			case <-ticker.C:
 				// wakeup, try finding removed config
 			}
@@ -278,7 +278,7 @@ func startConfigWatcher() {
 						log.Info().Msg("Config was reloaded")
 
 						if err := copier.Copy(activeConfig, cfg); err != nil {
-							log.Info().Err(err).Msg("Could not save reloaded config. Holding on to old config")
+							log.Info().Err(err).Msg("Could not save reloaded config. Holding on to old config") // coverage:ignore: copier only fails on mismatched types, and these are both *config.Config
 						}
 					}
 					isChanged = false
@@ -294,7 +294,7 @@ func parseArgs() error {
 	var err error
 
 	if args, err = docopt.Parse(usage, nil, true, version.GetVersion(), false); err != nil {
-		return err
+		return err // coverage:ignore: docopt exits itself on bad arguments, so only a mistake in the usage text gets here
 	}
 
 	return nil
