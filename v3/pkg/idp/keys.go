@@ -38,11 +38,11 @@ func loadKeys(dir string) (*keys, error) {
 	k := &keys{}
 	var err error
 	if dir == "" {
-		if k.signing, err = rsa.GenerateKey(rand.Reader, 2048); err != nil {
+		if k.signing, err = rsa.GenerateKey(rand.Reader, 2048); err != nil { // coverage:ignore: crypto/rand does not fail
 			return nil, err
 		}
 		k.secretKey = make([]byte, 32)
-		if _, err = rand.Read(k.secretKey); err != nil {
+		if _, err = rand.Read(k.secretKey); err != nil { // coverage:ignore: crypto/rand.Read never returns an error
 			return nil, err
 		}
 	} else {
@@ -57,7 +57,7 @@ func loadKeys(dir string) (*keys, error) {
 		}
 	}
 	thumb, err := (&jose.JSONWebKey{Key: &k.signing.PublicKey}).Thumbprint(crypto.SHA256)
-	if err != nil {
+	if err != nil { // coverage:ignore: an RSA public key always has a thumbprint
 		return nil, err
 	}
 	k.signingID = base64.RawURLEncoding.EncodeToString(thumb)
@@ -68,11 +68,11 @@ func loadSigningKey(path string) (*rsa.PrivateKey, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		key, err := rsa.GenerateKey(rand.Reader, 2048)
-		if err != nil {
+		if err != nil { // coverage:ignore: crypto/rand does not fail
 			return nil, err
 		}
 		der, err := x509.MarshalPKCS8PrivateKey(key)
-		if err != nil {
+		if err != nil { // coverage:ignore: a freshly generated RSA key always marshals
 			return nil, err
 		}
 		return key, writeNew(path, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}))
@@ -99,7 +99,7 @@ func loadSecretKey(path string) ([]byte, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		key := make([]byte, 32)
-		if _, err := rand.Read(key); err != nil {
+		if _, err := rand.Read(key); err != nil { // coverage:ignore: crypto/rand.Read never returns an error
 			return nil, err
 		}
 		return key, writeNew(path, []byte(base64.StdEncoding.EncodeToString(key)+"\n"))
@@ -127,7 +127,7 @@ func writeNew(path string, data []byte) error {
 	if err != nil {
 		return err
 	}
-	if _, err := f.Write(data); err != nil {
+	if _, err := f.Write(data); err != nil { // coverage:ignore: a short write to a file just created needs a full disk
 		f.Close()
 		return err
 	}
