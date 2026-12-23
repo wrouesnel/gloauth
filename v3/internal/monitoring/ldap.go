@@ -6,6 +6,10 @@ import (
 	"github.com/rs/zerolog"
 )
 
+// syncInterval is how often the LDAP server's statistics are stored. Tests shorten
+// it.
+var syncInterval = 15 * time.Second
+
 type LDAPMonitorWatcher struct {
 	syncTicker *time.Ticker
 
@@ -45,7 +49,7 @@ func (m *LDAPMonitorWatcher) storeMetrics() {
 func NewLDAPMonitorWatcher(ldap LDAPServerInterface, monitor MonitorInterface, logger *zerolog.Logger) *LDAPMonitorWatcher {
 	m := new(LDAPMonitorWatcher)
 
-	m.syncTicker = time.NewTicker(15 * time.Second)
+	m.syncTicker = time.NewTicker(syncInterval)
 	m.ldap = ldap
 	m.monitor = monitor
 	m.logger = logger
