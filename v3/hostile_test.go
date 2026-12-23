@@ -36,9 +36,13 @@ func TestDeeplyNestedMessage(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc := startSvc(t, addr, gloauthBinary(), "-c", configPath)
-	defer stopSvc(svc)
 	exited := make(chan error, 1)
-	go func() { exited <- svc.Wait() }()
+	done := make(chan struct{})
+	go func() {
+		exited <- svc.Wait()
+		close(done)
+	}()
+	defer stopProcess(svc, done)
 
 	conn, err := net.Dial("tcp", addr)
 	if err != nil {
@@ -93,6 +97,7 @@ func TestStartTLSWithoutCertificate(t *testing.T) {
 		t.Fatal(err)
 	}
 	cmd := exec.Command(gloauthBinary(), "-c", configPath)
+	cmd.Env = binaryEnv()
 	cmd.Stderr, cmd.Stdout = t.Output(), t.Output()
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)

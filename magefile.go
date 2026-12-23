@@ -278,12 +278,17 @@ func runIn(name string, args ...string) error {
 	return cmd.Run()
 }
 
-// Function to calculate the version symbol
-var versionSymbol = func() string {
+// modulePath is the gloauth module's path, which is also the binary's package.
+var modulePath = func() string {
 	gomodPath := path.Join(moduleDir, "go.mod")
 	gomodBytes := lo.Must(os.ReadFile(gomodPath))
 	parsedGoMod := lo.Must(modfile.ParseLax(gomodPath, gomodBytes, nil))
-	return parsedGoMod.Module.Mod.Path + "/internal/version.Version"
+	return parsedGoMod.Module.Mod.Path
+}
+
+// Function to calculate the version symbol
+var versionSymbol = func() string {
+	return modulePath() + "/internal/version.Version"
 }
 
 // gitOutput runs git and returns its trimmed stdout, or "" on failure. Unlike sh.Output
@@ -796,13 +801,12 @@ func listCoverageFiles() ([]string, error) {
 	return result, nil
 }
 
-// Test run test suite. The integration tests in the root package run the binary
-// built by Binary.
+// Test run test suite. The integration tests in the root package run a
+// coverage-instrumented build of the binary (coverBinary), whose coverage is
+// written to .coverage beside the packages' own.
 func Test() error {
 	mg.Deps(Tools)
 	mg.Deps(GoGenerate)
-	mg.Deps(Binary)
-	curPlatform := getCurrentPlatform()
 
 	// Ensure coverage directory exists
 	if err := os.MkdirAll(coverageDir, os.FileMode(OS_ALL_RWX)); err != nil {
@@ -820,22 +824,73 @@ func Test() error {
 		}
 	}
 
+	coverBin, err := coverBinary()
+	if err != nil {
+		return err
+	}
+	// Each run of the binary writes its coverage data here as it exits. The tests
+	// set GOCOVERDIR for it from GLOAUTH_TEST_GOCOVERDIR, rather than the test
+	// binaries getting it too.
+	coverData := path.Join(coverBinDir, "data")
+	if err := sh.Rm(coverData); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(coverData, os.FileMode(OS_ALL_RWX)); err != nil {
+		return err
+	}
+
 	// Run tests
-	//coverProfiles := []string{}
 	//nolint:perfsprint
 	for _, pkg := range goPkgs() {
 		coverProfile := path.Join(coverageDir,
 			fmt.Sprintf("%s%s", strings.ReplaceAll(pkg, "/", "-"), ".out"))
-		testErr := goCmd(map[string]string{"CGO_ENABLED": cgoEnabled, "GLOAUTH_TEST_BINARY": curPlatform.PlatformBin("gloauth")},
-			"test", "-v", "-tags", goBuildTags, "-covermode", "count", fmt.Sprintf("-coverprofile=%s", coverProfile),
-			pkg)
+		args := []string{"test", "-v", "-tags", goBuildTags, "-covermode", "count",
+			fmt.Sprintf("-coverprofile=%s", coverProfile)}
+		if pkg == modulePath() {
+			// The integration tests run the binary, which go test can't see
+			// change, and must run for it to write its coverage: never use
+			// cached results.
+			args = append(args, "-count=1")
+		}
+		testErr := goCmd(map[string]string{
+			"CGO_ENABLED":             cgoEnabled,
+			"GLOAUTH_TEST_BINARY":     coverBin,
+			"GLOAUTH_TEST_GOCOVERDIR": coverData,
+		}, append(args, pkg)...)
 		if testErr != nil {
 			return testErr
 		}
-		//coverProfiles = append(coverProfiles, coverProfile)
 	}
 
-	return nil
+	// Turn what the binary ran into a profile beside the packages', for Coverage
+	// to merge.
+	return goCmd(nil, "tool", "covdata", "textfmt", "-i="+coverData,
+		"-o="+path.Join(coverageDir, constBinaryCoverProfile))
+}
+
+// coverBinDir holds the coverage-instrumented binary the integration tests run, and
+// the coverage data it writes. Release binaries (Binary, Release) aren't
+// instrumented.
+var coverBinDir = path.Join(binDir, "cover")
+
+// constBinaryCoverProfile is the profile, in coverageDir, of the code the
+// integration tests ran in the binary: the main package, and the module's other
+// packages as the binary used them.
+const constBinaryCoverProfile = "gloauth-binary.out"
+
+// coverBinary builds the binary instrumented for coverage (go build -cover) for the
+// integration tests, and returns its path. The go build cache makes this cheap when
+// nothing changed.
+func coverBinary() (string, error) {
+	bin := path.Join(coverBinDir, "gloauth")
+	ldflags := fmt.Sprintf("-X %s=%s", versionSymbol(), version)
+	if cgoEnabled == "0" {
+		ldflags += " -extldflags '-static'"
+	}
+	fmt.Println("Building", bin)
+	return bin, goCmd(map[string]string{"CGO_ENABLED": cgoEnabled},
+		"build", "-cover", "-covermode", "count", "-tags", goBuildTags, "-ldflags", ldflags,
+		"-o", bin, goCmds["gloauth"])
 }
 
 // Coverage sums up the coverage profiles in .coverage. It does not clean up after itself or before.

@@ -22,8 +22,11 @@ Run all build commands from the repository root. `go run mage.go -l` lists every
 
 * `go run mage.go binary` - build for the current platform into `bin/` and symlink it
   as `./gloauth`. Set `GO_BUILD_TAGS=pam` to include the PAM backend (needs cgo and libpam).
-* `go run mage.go test` - build the binary and run the tests, including the integration
-  tests in `v3/gloauth_test.go`, which need `ldapsearch`.
+* `go run mage.go test` - run the tests, including the integration tests in `v3/*_test.go`,
+  which need `ldapsearch`. They run a coverage-instrumented build of the binary
+  (`bin/cover/gloauth`), and stop it with SIGTERM so it writes its coverage, which
+  `.coverage/gloauth-binary.out` holds beside the packages' profiles. `go run mage.go
+  coverage` merges them.
 * `go run mage.go lint` - run golangci-lint (configured by `.golangci.yml`).
 * `go run mage.go style` - check formatting. `go run mage.go fmt` fixes it.
 

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -428,8 +429,20 @@ func waitForPort(host string, timeout time.Duration) error {
 	}
 }
 
+// binaryEnv is the environment to run the gloauth binary in. When the binary was
+// built for coverage (go run mage.go test), GLOAUTH_TEST_GOCOVERDIR names the
+// directory it writes its coverage data to (GOCOVERDIR) as it exits.
+func binaryEnv() []string {
+	env := os.Environ()
+	if dir := os.Getenv("GLOAUTH_TEST_GOCOVERDIR"); dir != "" {
+		env = append(env, "GOCOVERDIR="+dir)
+	}
+	return env
+}
+
 func startSvc(t *testing.T, addr string, name string, arg ...string) *exec.Cmd {
 	cmd := exec.Command(name, arg...)
+	cmd.Env = binaryEnv()
 	cmd.Stderr = t.Output()
 	cmd.Stdout = t.Output()
 	if err := cmd.Start(); err != nil {
@@ -443,9 +456,28 @@ func startSvc(t *testing.T, addr string, name string, arg ...string) *exec.Cmd {
 	return cmd
 }
 
+// stopSvc stops gloauth as a service manager would, with SIGTERM, so that it exits
+// normally and a coverage-instrumented binary writes its coverage data. It kills
+// gloauth if it hasn't stopped in time.
 func stopSvc(svc *exec.Cmd) {
-	svc.Process.Kill()
-	svc.Process.Wait()
+	done := make(chan struct{})
+	go func() {
+		_ = svc.Wait()
+		close(done)
+	}()
+	stopProcess(svc, done)
+}
+
+// stopProcess sends SIGTERM to svc, which is being waited for, and waits for done,
+// killing svc if it doesn't stop.
+func stopProcess(svc *exec.Cmd, done <-chan struct{}) {
+	_ = svc.Process.Signal(syscall.SIGTERM)
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		_ = svc.Process.Kill()
+		<-done
+	}
 }
 
 func getFirst(output string) string {
