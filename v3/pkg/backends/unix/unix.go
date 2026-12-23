@@ -202,7 +202,7 @@ func (h unixHandler) groupName(snap *snapshot, gid int) string {
 }
 
 func (h unixHandler) disabled(a *account) bool {
-	return a.HasShadow && (a.Locked() || a.Expired(h.now()))
+	return a.HasShadow && (a.Locked() || a.Expired(h.now()) || a.PasswordExpired(h.now()))
 }
 
 // FindUser with the given username. Called by the ldap backend to authenticate the bind.

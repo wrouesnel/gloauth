@@ -64,6 +64,17 @@ func (a *account) Expired(now time.Time) bool {
 	return now.Unix()/86400 >= int64(a.Expire)
 }
 
+// PasswordExpired reports whether shadow says the password must be changed before
+// the account is used again, as pam_unix does: its last change is 0, as passwd -e
+// leaves it, or it is older than the maximum age. Past the inactive days as well,
+// pam_unix calls the account expired; either way it can't sign in with it.
+func (a *account) PasswordExpired(now time.Time) bool {
+	if a.LastChange == 0 {
+		return true
+	}
+	return a.LastChange > 0 && a.Max >= 0 && now.Unix()/86400-int64(a.LastChange) > int64(a.Max)
+}
+
 type group struct {
 	Name    string
 	GID     int

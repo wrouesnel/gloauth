@@ -59,4 +59,3 @@ func TestPasswordAging(t *testing.T) {
 		}
 	}
 }
-
