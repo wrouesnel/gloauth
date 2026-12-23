@@ -175,8 +175,9 @@ func New(cfg config.OIDC, auth Authenticator, log zerolog.Logger) (*Provider, er
 	mux.HandleFunc("GET /logged-out", p.loggedOut)
 	p.adminRoutes(mux)
 	mux.Handle("GET /static/", p.ui.static())
-	mux.Handle("/end_session", p.endSession(p.op))
-	mux.Handle("/", p.op)
+	ophandler := withRedirects(p.op)
+	mux.Handle("/end_session", p.endSession(ophandler))
+	mux.Handle("/", ophandler)
 	var h http.Handler = mux
 	if p.basePath != "" {
 		h = http.StripPrefix(p.basePath, h)

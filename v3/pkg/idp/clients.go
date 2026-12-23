@@ -1,15 +1,19 @@
 package idp
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
 	"errors"
+	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/bmatcuk/doublestar/v4"
 	"github.com/zitadel/oidc/v3/pkg/oidc"
 	"github.com/zitadel/oidc/v3/pkg/op"
 )
@@ -29,9 +33,14 @@ type client struct {
 	name         string
 	secret       string
 	secretSHA256 string
-	redirectURIs []string
-	groups       []string
-	loginURL     func(string) string
+	// host is where a client without redirect URI patterns receives tokens.
+	host     string
+	patterns []string
+	groups   []string
+	loginURL func(string) string
+	// allowed are the redirect URIs of the request being handled that this client
+	// may use: zitadel only accepts listed URIs.
+	allowed []string
 }
 
 // lookupClient returns the configured client with this ID, or an implicit client
@@ -40,30 +49,97 @@ func (p *Provider) lookupClient(id string) (*client, error) {
 	s := p.settings.Load()
 	host := strings.ToLower(id)
 	if c, ok := s.clients[id]; ok {
-		configured := &client{
+		return &client{
 			id:           c.id,
 			name:         firstOf(c.name, host),
 			secret:       c.secret,
 			secretSHA256: c.secretSHA256,
-			redirectURIs: c.redirectURIs,
+			host:         host,
+			patterns:     c.redirectURIs,
 			groups:       c.groups,
 			loginURL:     p.loginURL,
-		}
-		if len(configured.redirectURIs) == 0 {
-			configured.redirectURIs = hostRedirects(host)
-		}
-		return configured, nil
+		}, nil
 	}
-	if !trustedHost(s.trustedDomains, host) {
+	if !trustedHost(s.trustedDomains, host) || host == strings.ToLower(p.issuer.Hostname()) {
 		return nil, errUnknownClient
 	}
-	return &client{id: id, name: host, redirectURIs: hostRedirects(host), loginURL: p.loginURL}, nil
+	return &client{id: id, name: host, host: host, loginURL: p.loginURL}, nil
 }
 
-// hostRedirects lets an application receive tokens on any path and port of its own
-// host, but only over HTTPS.
-func hostRedirects(host string) []string {
-	return []string{"https://" + host + "/**", "https://" + host + ":*/**"}
+// requestClient is lookupClient for zitadel, which checks a request's redirect URIs
+// against the client's: it is given those the request names that the client allows.
+func (p *Provider) requestClient(ctx context.Context, id string) (*client, error) {
+	c, err := p.lookupClient(id)
+	if err != nil {
+		return nil, err
+	}
+	uris, _ := ctx.Value(redirectsKey{}).([]string)
+	for _, uri := range uris {
+		if c.redirectAllowed(uri) {
+			c.allowed = append(c.allowed, uri)
+		}
+	}
+	return c, nil
+}
+
+type redirectsKey struct{}
+
+// withRedirects passes the redirect URIs a request names to requestClient.
+func withRedirects(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var form url.Values
+		switch r.Method {
+		case http.MethodGet:
+			form = r.URL.Query()
+		case http.MethodPost:
+			r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+			if err := r.ParseForm(); err != nil {
+				http.Error(w, "bad form", http.StatusBadRequest)
+				return
+			}
+			form = r.Form
+		}
+		uris := slices.Concat(form["redirect_uri"], form["post_logout_redirect_uri"])
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), redirectsKey{}, uris)))
+	})
+}
+
+// redirectAllowed reports whether the client may receive tokens, or be sent back
+// after signing out, at uri: one matching its patterns, or else any HTTPS URL on its
+// own host. The URL is parsed rather than only matched, so that what looks like a
+// port can't really be a user name before another host.
+func (c *client) redirectAllowed(uri string) bool {
+	u, err := url.Parse(uri)
+	if err != nil || u.User != nil || u.Opaque != "" || u.Fragment != "" || strings.Contains(uri, "#") || !validPort(u) {
+		return false
+	}
+	if len(c.patterns) == 0 {
+		return u.Scheme == "https" && u.Hostname() == c.host
+	}
+	for _, pattern := range c.patterns {
+		if ok, err := doublestar.Match(pattern, uri); err == nil && ok {
+			return true
+		}
+	}
+	return false
+}
+
+// validPort reports whether a URL has no port, or a port from 1 to 65535.
+func validPort(u *url.URL) bool {
+	port := u.Port()
+	if port == "" {
+		return !strings.HasSuffix(u.Host, ":")
+	}
+	n := 0
+	for _, r := range port {
+		if r < '0' || r > '9' {
+			return false
+		}
+		if n = n*10 + int(r-'0'); n > 65535 {
+			return false
+		}
+	}
+	return n > 0
 }
 
 // trustedHost reports whether host is a valid DNS name under one of the domains.
@@ -152,15 +228,9 @@ func (c *client) allows(groups []string) bool {
 	return false
 }
 
-var _ op.HasRedirectGlobs = (*client)(nil)
-
-func (c *client) GetID() string                    { return c.id }
-func (c *client) RedirectURIs() []string           { return nil }
-func (c *client) RedirectURIGlobs() []string       { return c.redirectURIs }
-func (c *client) PostLogoutRedirectURIs() []string { return nil }
-func (c *client) PostLogoutRedirectURIGlobs() []string {
-	return c.redirectURIs
-}
+func (c *client) GetID() string                       { return c.id }
+func (c *client) RedirectURIs() []string              { return c.allowed }
+func (c *client) PostLogoutRedirectURIs() []string    { return c.allowed }
 func (c *client) ApplicationType() op.ApplicationType { return op.ApplicationTypeWeb }
 
 // AuthMethod is basic, which also covers secrets sent in the form body and, while

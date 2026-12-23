@@ -729,8 +729,8 @@ func (s *storage) KeySet(context.Context) ([]op.Key, error) {
 	return []op.Key{publicKey{s.p.keys}}, nil
 }
 
-func (s *storage) GetClientByClientID(_ context.Context, id string) (op.Client, error) {
-	return s.p.lookupClient(id)
+func (s *storage) GetClientByClientID(ctx context.Context, id string) (op.Client, error) {
+	return s.p.requestClient(ctx, id)
 }
 
 func (s *storage) AuthorizeClientIDSecret(_ context.Context, id, secret string) error {
