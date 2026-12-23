@@ -75,7 +75,13 @@ func (d *fakeDirectory) stop() {
 // set, until it is stopped or the test ends.
 func startDirectory(t *testing.T, tlsConfig *tls.Config) *fakeDirectory {
 	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	return startDirectoryAt(t, "127.0.0.1:0", tlsConfig)
+}
+
+// startDirectoryAt is startDirectory on a given address.
+func startDirectoryAt(t *testing.T, addr string, tlsConfig *tls.Config) *fakeDirectory {
+	t.Helper()
+	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		t.Fatal(err)
 	}
