@@ -194,6 +194,32 @@ func TestServesLDAPS(t *testing.T) {
 	waitStopped(t, done, "LDAPS")
 }
 
+// The binary serves LDAP and LDAPS from one server, and calls Shutdown once, on
+// SIGTERM: both listeners stop, and nothing panics.
+func TestShutdownStopsLDAPAndLDAPS(t *testing.T) {
+	cfg := &config.Config{
+		Backends: []config.Backend{configBackend()},
+		LDAP:     config.LDAP{Enabled: true, Listen: freeAddr(t)},
+		LDAPS:    config.LDAPS{Enabled: true, Listen: freeAddr(t)},
+	}
+	s, err := newServer(t, cfg, LDAPSTLSConfig(selfSigned(t)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ldapDone := serve(s.ListenAndServe)
+	ldapsDone := serve(s.ListenAndServeTLS)
+	if got := bindResult(t, dialLDAP(cfg.LDAP.Listen)); got != ldap.LDAPResultInvalidCredentials {
+		t.Errorf("LDAP bind result = %d, want invalid credentials", got)
+	}
+	if got := bindResult(t, dialLDAPS(cfg.LDAPS.Listen)); got != ldap.LDAPResultInvalidCredentials {
+		t.Errorf("LDAPS bind result = %d, want invalid credentials", got)
+	}
+
+	s.Shutdown()
+	waitStopped(t, ldapDone, "LDAP")
+	waitStopped(t, ldapsDone, "LDAPS")
+}
+
 func TestListenErrors(t *testing.T) {
 	cfg := &config.Config{
 		Backends: []config.Backend{configBackend()},
