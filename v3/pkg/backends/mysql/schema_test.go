@@ -14,5 +14,5 @@ func TestSchemaOnClosedDatabase(t *testing.T) {
 	db.Close()
 	MysqlBackend{}.CreateSchema(db)
 	// Ask for every migration.
-	MysqlBackend{}.MigrateSchema(db, func(_ *sql.DB, table, _ string) bool { return table == "groups" })
+	MysqlBackend{}.MigrateSchema(db, func(_ *sql.DB, table, _ string) bool { return table != "users" })
 }

@@ -70,8 +70,8 @@ func (b MysqlBackend) MigrateSchema(db *sql.DB, checker func(*sql.DB, string, st
 	}
 	// Earlier versions made passbcrypt too narrow for a hex-encoded bcrypt hash.
 	db.Exec("ALTER TABLE users MODIFY passbcrypt VARCHAR(128) DEFAULT ''")
-	if checker(db, "groups", "name") {
+	if checker(db, "`groups`", "name") { // GROUPS is a reserved word since MySQL 8.0.2
 		db.Exec("DROP TABLE ldapgroups")
-		db.Exec("ALTER TABLE groups RENAME ldapgroups")
+		db.Exec("ALTER TABLE `groups` RENAME ldapgroups")
 	}
 }
