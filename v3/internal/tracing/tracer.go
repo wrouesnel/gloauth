@@ -21,6 +21,10 @@ import (
 	"go.opentelemetry.io/otel/trace/noop"
 )
 
+// readBuildInfo reads the binary's build information. Tests replace it, since Go
+// binaries always have it.
+var readBuildInfo = debug.ReadBuildInfo
+
 type Tracer struct {
 	embedded.Tracer
 
@@ -63,7 +67,7 @@ func (t *Tracer) buildResource(service string) *resource.Resource {
 		semconv.ServiceVersion("n/a"),
 	)
 
-	if info, ok := debug.ReadBuildInfo(); ok {
+	if info, ok := readBuildInfo(); ok {
 		if service == "" {
 			service = info.Path
 		}

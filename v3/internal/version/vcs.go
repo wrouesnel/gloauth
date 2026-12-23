@@ -5,6 +5,10 @@ import (
 	"runtime/debug"
 )
 
+// readBuildInfo reads the binary's build information. Tests replace it, since Go
+// binaries always have it.
+var readBuildInfo = debug.ReadBuildInfo
+
 type gitInfo struct {
 	BuildTime string
 	Commit    string
@@ -21,7 +25,7 @@ func GetVersion() string {
 
 	name := "gloauth"
 
-	info, ok := debug.ReadBuildInfo()
+	info, ok := readBuildInfo()
 
 	if !ok {
 		return fmt.Sprintf(`
