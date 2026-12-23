@@ -27,7 +27,9 @@ func TestLoadKeysRefusesBadFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pemOf := func(der []byte) string { return string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})) }
+	pemOf := func(der []byte) string {
+		return string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}))
+	}
 	goodSecret := base64.StdEncoding.EncodeToString(make([]byte, 32)) + "\n"
 
 	for _, tc := range []struct {
