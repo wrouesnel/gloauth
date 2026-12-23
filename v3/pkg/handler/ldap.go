@@ -469,7 +469,11 @@ func (h ldapHandler) Close(boundDn string, conn net.Conn) error {
 	conn.Close() // close connection to the server when then client is closed
 	h.lock.Lock()
 	defer h.lock.Unlock()
-	delete(h.sessions, connID(conn))
+	id := connID(conn)
+	if s, ok := h.sessions[id]; ok {
+		s.ldap.Close() // and the directory connection opened for it
+		delete(h.sessions, id)
+	}
 	stats.Frontend.Add("closes", 1)
 	stats.Backend.Add("closes", 1)
 	return nil
