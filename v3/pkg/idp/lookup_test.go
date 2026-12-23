@@ -69,3 +69,27 @@ func TestDisabledEntries(t *testing.T) {
 		}
 	}
 }
+
+// A user is the same user whatever case their name is typed in: the name comes from
+// their entry.
+func TestUsernameCase(t *testing.T) {
+	a := &LDAPAuthenticator{URL: startLDAP(t), BaseDN: "dc=example,dc=com", NameAttribute: "cn",
+		LookupBindDN: "cn=searcher,dc=example,dc=com", LookupPassword: "correct horse"}
+	ctx := context.Background()
+	for _, typed := range []string{"ALICE", "Alice"} {
+		id, err := a.Authenticate(ctx, typed, "correct horse")
+		if err != nil {
+			t.Fatalf("%s: %v", typed, err)
+		}
+		if id.Username != "alice" {
+			t.Errorf("signing in as %q gave user name %q, want alice", typed, id.Username)
+		}
+		id, err = a.LookUp(ctx, typed)
+		if err != nil {
+			t.Fatalf("looking %s up: %v", typed, err)
+		}
+		if id.Username != "alice" {
+			t.Errorf("looking %q up gave user name %q, want alice", typed, id.Username)
+		}
+	}
+}
