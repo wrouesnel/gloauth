@@ -154,7 +154,10 @@ func startService() {
 		starttlsConfig, err = makeTLS(c.TLSCert, c.TLSKey, c.TLSCertPath, c.TLSKeyPath, c.LegacyTLS)
 
 		if err != nil {
-			log.Warn().Err(err).Msg("unable to configure TLS for StartTLS: StartTLS won't be supported")
+			// As for LDAPS: carrying on would serve passwords in the clear on a
+			// server set up for TLS, while the root DSE still offers StartTLS.
+			log.Error().Err(err).Msg("unable to configure TLS for StartTLS")
+			os.Exit(1)
 		}
 	}
 

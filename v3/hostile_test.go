@@ -106,7 +106,9 @@ func TestStartTLSWithoutCertificate(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		_ = cmd.Process.Kill()
-		<-exited
+		if err := <-exited; err == nil {
+			t.Log("the server exited cleanly when killed")
+		}
 		t.Fatal("the server kept running without its StartTLS certificate")
 	}
 }
