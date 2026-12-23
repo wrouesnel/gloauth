@@ -146,3 +146,28 @@ func TestBcryptPassword(t *testing.T) {
 		})
 	}
 }
+
+// A database made before users had SSH keys and before groups was renamed
+// ldapgroups is migrated when the backend starts, keeping its rows.
+func TestMigrateSchema(t *testing.T) {
+	dsn, db := openTestDB(t)
+	exec(t, db,
+		`CREATE TABLE users (id INTEGER AUTO_INCREMENT PRIMARY KEY, name VARCHAR(64) NOT NULL,
+			uidnumber INTEGER NOT NULL, primarygroup INTEGER NOT NULL, othergroups VARCHAR(1024) DEFAULT '',
+			givenname VARCHAR(64) DEFAULT '', sn VARCHAR(64) DEFAULT '', mail VARCHAR(254) DEFAULT '',
+			loginshell VARCHAR(64) DEFAULT '', homedirectory VARCHAR(64) DEFAULT '', disabled SMALLINT DEFAULT 0,
+			passsha256 VARCHAR(64) DEFAULT '', passbcrypt VARCHAR(64) DEFAULT '', otpsecret VARCHAR(64) DEFAULT '',
+			yubikey VARCHAR(128) DEFAULT '', custattr VARCHAR(1024) DEFAULT '{}')`,
+		"CREATE TABLE `groups` (id INTEGER AUTO_INCREMENT PRIMARY KEY, name VARCHAR(64) NOT NULL, gidnumber INTEGER NOT NULL)",
+		"INSERT INTO `groups` (name, gidnumber) VALUES ('people', 5501)",
+		`INSERT INTO users (name, uidnumber, primarygroup) VALUES ('alice', 5001, 5501)`)
+
+	h := newHandler(dsn)
+	if found, g, err := h.FindGroup(t.Context(), "people"); !found || err != nil || g.GIDNumber != 5501 {
+		t.Errorf("people: %v %+v %v", found, g, err)
+	}
+	accounts, err := h.FindPosixAccounts(t.Context(), "ou=users")
+	if err != nil || len(accounts) != 1 || accounts[0].DN != "cn=alice,ou=people,ou=users,dc=example,dc=com" {
+		t.Errorf("accounts: %+v %v", accounts, err)
+	}
+}
