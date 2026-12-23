@@ -44,7 +44,17 @@ type ldapHandler struct {
 
 	monitor monitoring.MonitorInterface
 	tracer  trace.Tracer
+
+	// exit ends the process when the directory can't be used, and pingEvery is how
+	// often its servers are checked: ldapExit and ldapPingEvery, which tests change.
+	exit      func(code int)
+	pingEvery time.Duration
 }
+
+var (
+	ldapExit      = os.Exit
+	ldapPingEvery = 60 * time.Second
+)
 
 // global lock for ldapHandler sessions & servers manipulation.
 var ldaplock sync.Mutex
@@ -73,21 +83,23 @@ func NewLdapHandler(opts ...Option) Handler {
 	options := newOptions(opts...)
 
 	handler := ldapHandler{ // set non-zero-value defaults here
-		backend:  options.Backend,
-		handlers: options.Handlers,
-		sessions: make(map[string]ldapSession),
-		doPing:   make(chan bool),
-		log:      options.Logger,
-		helper:   options.Helper,
-		lock:     &ldaplock,
-		attm:     ldapattributematcher,
-		monitor:  options.Monitor,
-		tracer:   options.Tracer,
+		backend:   options.Backend,
+		handlers:  options.Handlers,
+		sessions:  make(map[string]ldapSession),
+		doPing:    make(chan bool),
+		log:       options.Logger,
+		helper:    options.Helper,
+		lock:      &ldaplock,
+		attm:      ldapattributematcher,
+		monitor:   options.Monitor,
+		tracer:    options.Tracer,
+		exit:      ldapExit,
+		pingEvery: ldapPingEvery,
 	}
 	chain, err := augment.New(handler.backend)
 	if err != nil {
 		handler.log.Error().Err(err).Msg("could not configure the backend's augmenters")
-		os.Exit(1)
+		handler.exit(1)
 	}
 	handler.augment = chain
 	// parse LDAP URLs
@@ -95,7 +107,7 @@ func NewLdapHandler(opts ...Option) Handler {
 		l, err := parseURL(ldapurl)
 		if err != nil {
 			handler.log.Error().Err(err).Msg("could not parse url")
-			os.Exit(1)
+			handler.exit(1)
 		}
 		handler.servers = append(handler.servers, l)
 	}
@@ -448,7 +460,7 @@ func (h *ldapHandler) monitorServers() {
 	err := h.ping()
 	if err != nil {
 		h.log.Error().Err(err).Msg("could not ping server")
-		os.Exit(1)
+		h.exit(1)
 		// TODO return error
 	}
 	go func() {
@@ -459,15 +471,15 @@ func (h *ldapHandler) monitorServers() {
 				err = h.ping()
 				if err != nil {
 					h.log.Error().Err(err).Msg("could not ping server")
-					os.Exit(1)
+					h.exit(1)
 					// TODO return error
 				}
-			case <-time.NewTimer(60 * time.Second).C:
+			case <-time.NewTimer(h.pingEvery).C:
 				h.log.Warn().Msg("doPing after timeout")
 				err = h.ping()
 				if err != nil {
 					h.log.Error().Err(err).Msg("could not ping server")
-					os.Exit(1)
+					h.exit(1)
 					// TODO return error
 				}
 			}
@@ -544,7 +556,7 @@ func (h ldapHandler) ping() error {
 	h.log.Debug().Interface("servers", h.servers).Msg("Server health")
 	b, err := json.Marshal(h.servers)
 	if err != nil {
-		h.log.Fatal().Err(err).Msg("error encoding tail data")
+		h.log.Fatal().Err(err).Msg("error encoding tail data") // coverage:ignore: a slice of plain structs always marshals
 	}
 	stats.Backend.Set("servers", stats.Stringer(string(b)))
 	if healthy == false {
@@ -557,7 +569,7 @@ func (h ldapHandler) getBestServer() (ldapBackend, error) {
 	favorite := ldapBackend{}
 	forever, err := time.ParseDuration("30m")
 	if err != nil {
-		return ldapBackend{}, err
+		return ldapBackend{}, err // coverage:ignore: "30m" is a constant, valid duration
 	}
 	bestping := forever
 	for _, s := range h.servers {
