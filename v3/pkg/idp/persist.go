@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"sync"
 	"time"
 
 	"github.com/rs/zerolog"
@@ -32,6 +33,11 @@ var tables = []string{tableSessions, tableAccessTokens, tableRefreshTokens, tabl
 type stateDB struct {
 	db  *sql.DB
 	log zerolog.Logger
+
+	mu sync.Mutex
+	// pending are deletions the file refused, tried again by purge, so that an
+	// ended token doesn't come back after a restart.
+	pending map[[2]string]bool // table, key
 }
 
 func openStateDB(path string, log zerolog.Logger) (*stateDB, error) {
@@ -79,7 +85,13 @@ func (d *stateDB) del(table string, keys ...string) {
 	}
 	for _, key := range keys {
 		if _, err := d.db.Exec(`DELETE FROM `+table+` WHERE key = ?`, key); err != nil {
-			d.log.Error().Err(err).Str("table", table).Msg("oidc: could not delete state")
+			d.log.Error().Err(err).Str("table", table).Msg("oidc: could not delete state: will try again")
+			d.mu.Lock()
+			if d.pending == nil {
+				d.pending = map[[2]string]bool{}
+			}
+			d.pending[[2]string{table, key}] = true
+			d.mu.Unlock()
 		}
 	}
 }
@@ -91,6 +103,13 @@ func (d *stateDB) purge(now time.Time) {
 	for _, table := range tables {
 		if _, err := d.db.Exec(`DELETE FROM `+table+` WHERE expires < ?`, now.Unix()); err != nil {
 			d.log.Error().Err(err).Str("table", table).Msg("oidc: could not purge state")
+		}
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for p := range d.pending {
+		if _, err := d.db.Exec(`DELETE FROM `+p[0]+` WHERE key = ?`, p[1]); err == nil {
+			delete(d.pending, p)
 		}
 	}
 }

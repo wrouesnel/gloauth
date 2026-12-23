@@ -136,6 +136,7 @@ func TestFailedDeletionRetried(t *testing.T) {
 		}
 	}
 	h.get("/logout")
+	h.p.store.expire(timeNow()) // still refused: kept to try again
 	for _, table := range tables {
 		if _, err := db.Exec(`DROP TRIGGER refuse_` + table); err != nil {
 			t.Fatal(err)
