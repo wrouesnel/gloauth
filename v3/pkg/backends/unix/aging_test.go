@@ -59,3 +59,19 @@ func TestPasswordAging(t *testing.T) {
 		}
 	}
 }
+
+// Bind DNs are lowercased before they reach the backend, so a user whose name has
+// capitals is found whatever its case.
+func TestCapitalisedNames(t *testing.T) {
+	passwd := testPasswd + "Dave:x:1003:1003::/home/dave:/bin/sh\nEve:x:1004:1004::/home/eve:/bin/sh\neve:x:1005:1005::/home/eve2:/bin/sh\n"
+	shadow := testShadow + "Dave:" + hashSHA512 + ":19990:0:99999:7:::\nEve:" + hashSHA512 + ":19990:0:99999:7:::\neve:" + hashSHA512 + ":19990:0:99999:7:::\n"
+	h := newFilesHandler(t, passwd, shadow, testGroup, 20000)
+	found, u, err := h.FindUser(context.Background(), "dave", false)
+	if err != nil || !found || u.Name != "Dave" {
+		t.Fatalf("dave: found=%v %+v %v, want Dave", found, u.Name, err)
+	}
+	// An exact match wins over another case.
+	if _, u, _ := h.FindUser(context.Background(), "eve", false); u.UIDNumber != 1005 {
+		t.Errorf("eve: got uid %d, want 1005", u.UIDNumber)
+	}
+}
