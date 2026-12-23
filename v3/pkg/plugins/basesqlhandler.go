@@ -358,13 +358,14 @@ func (h databaseHandler) commaListToIntTable(ctx context.Context, commaList stri
 		return make([]int, 0)
 	}
 	rowsAsStrings := strings.Split(commaList, ",")
-	rowsAsInts := make([]int, len(rowsAsStrings))
-	for i, v := range rowsAsStrings {
+	rowsAsInts := make([]int, 0, len(rowsAsStrings))
+	for _, v := range rowsAsStrings {
 		iv, err := strconv.Atoi(v)
 		if err != nil {
-			return rowsAsInts
+			h.log.Warn().Str("groups", commaList).Str("entry", v).Msg("Ignoring a group list entry that isn't a number")
+			continue
 		}
-		rowsAsInts[i] = iv
+		rowsAsInts = append(rowsAsInts, iv)
 	}
 	return rowsAsInts
 }
