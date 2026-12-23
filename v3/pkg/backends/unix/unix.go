@@ -48,6 +48,10 @@ type unixHandler struct {
 }
 
 // NewUnixHandler creates a backend that checks passwords against shadow.
+// defaultMinUIDNumber is the lowest uid served when minUIDNumber isn't set: where
+// distributions start ordinary users' accounts.
+const defaultMinUIDNumber = 1000
+
 func NewUnixHandler(opts ...handler.Option) handler.Handler {
 	return New(ShadowAuthenticator, opts...)
 }
@@ -65,6 +69,13 @@ func New(auth Authenticator, opts ...handler.Option) handler.Handler {
 		now:       time.Now,
 	}
 
+	switch {
+	case h.backend.MinUIDNumber == 0:
+		// System accounts, root among them, are only served when asked for.
+		h.backend.MinUIDNumber = defaultMinUIDNumber
+	case h.backend.MinUIDNumber < 0:
+		h.backend.MinUIDNumber = 0
+	}
 	if h.backend.MailGecosField < 0 {
 		h.log.Error().Int("mailGecosField", h.backend.MailGecosField).Msg("mailGecosField counts GECOS fields from 1: not publishing addresses from GECOS")
 		h.backend.MailGecosField = 0

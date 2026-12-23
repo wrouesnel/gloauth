@@ -14,7 +14,7 @@ Use it to centralize account management across your Linux servers, your OSX mach
 ### How it differs from GLAuth
 gloauth is developed as its own software rather than to contribute back to GLAuth. It differs in that:
 
-- Every backend is compiled into one binary, with no cgo: `config`, `ldap`, `owncloud`, `sqlite`, `mysql`, `postgres` and `unix`. `unix` serves the host's `passwd`, `shadow` and `group` and checks passwords against `shadow` itself. It can publish users' email addresses as `mail`, from a GECOS field (`mailGecosField = 5` reads `useradd -c "Full Name,,,,someone@example.com"`) or a template (`mailTemplate = "{uid}@example.com"`); see `docker-default.cfg`. The `pam` backend needs cgo, so it's only built with `GO_BUILD_TAGS=pam`.
+- Every backend is compiled into one binary, with no cgo: `config`, `ldap`, `owncloud`, `sqlite`, `mysql`, `postgres` and `unix`. `unix` serves the host's `passwd`, `shadow` and `group` and checks passwords against `shadow` itself. It can publish users' email addresses as `mail`, from a GECOS field (`mailGecosField = 5` reads `useradd -c "Full Name,,,,someone@example.com"`) or a template (`mailTemplate = "{uid}@example.com"`); see `docker-default.cfg`. Accounts below uid 1000, root among them, are hidden unless `minUIDNumber` or `exposeGroups` says otherwise. The `pam` backend needs cgo, so it's only built with `GO_BUILD_TAGS=pam`.
 - It is built with [mage](https://magefile.org): `go run mage.go binary` builds `./gloauth`, and `go run mage.go -l` lists the other targets (`test`, `lint`, `style`, `releaseAll`, …). The container image is `ghcr.io/wrouesnel/gloauth`.
 - Releases are tagged `v<semver>`, from `v3.0.0`. Before it was renamed, this fork's releases were `wrouesnel-v2.x`.
 - It is also an OpenID Connect provider, so applications that don't speak LDAP can sign users in against the same accounts. See below.
@@ -27,6 +27,7 @@ gloauth 3.0.0 is the release that renamed this fork from glauth. What changed:
 
 - The binary is `gloauth`, the container image `ghcr.io/wrouesnel/gloauth` and its entrypoint `/bin/gloauth`. The Go module is `github.com/wrouesnel/gloauth/v3`.
 - Logs sent to syslog are tagged `gloauth`.
+- The `unix` and `pam` backends hide accounts below uid 1000, root among them, unless `minUIDNumber` is set; `minUIDNumber = -1` serves every account, as before.
 
 What still works as before, so a deployment only needs the new binary:
 
