@@ -59,14 +59,11 @@ func (h *harness) adminSignIn(username string) {
 	}
 }
 
-// adminPost submits an admin form with the browser's CSRF token.
+// adminPost submits an admin form with the CSRF token the admin page gives.
 func (h *harness) adminPost(path string, form url.Values) (*http.Response, string) {
 	h.t.Helper()
-	u, _ := url.Parse(h.srv.URL + "/")
-	for _, c := range h.c.Jar.Cookies(u) {
-		if c.Name == csrfCookie {
-			form.Set("csrf", c.Value)
-		}
+	if _, body := h.get("/admin"); csrfPattern.MatchString(body) {
+		form.Set("csrf", csrfPattern.FindStringSubmatch(body)[1])
 	}
 	return h.post(path, form)
 }

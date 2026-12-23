@@ -2,7 +2,10 @@ package idp
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/base64"
 	"errors"
 	"net"
 	"net/http"
@@ -221,8 +224,13 @@ func (p *Provider) showLogin(w http.ResponseWriter, r *http.Request, status int,
 	p.render(w, status, "login", data)
 }
 
-// csrfToken returns the browser's CSRF token, which every form must send back.
+// csrfToken returns the token every form must send back. With a session, it is
+// derived from the session, which no other site can know or set to one it knows the
+// token for. Without one, it is a cookie, echoed back.
 func (p *Provider) csrfToken(w http.ResponseWriter, r *http.Request) string {
+	if sess := p.currentSession(r, time.Now()); sess != nil {
+		return p.sessionCSRF(sess)
+	}
 	if cookie, err := r.Cookie(csrfCookie); err == nil && len(cookie.Value) >= 32 {
 		return cookie.Value
 	}
@@ -239,11 +247,43 @@ func (p *Provider) csrfToken(w http.ResponseWriter, r *http.Request) string {
 }
 
 func (p *Provider) checkCSRF(r *http.Request) bool {
+	got := r.PostForm.Get("csrf")
+	if got == "" {
+		return false
+	}
+	if sess := p.currentSession(r, time.Now()); sess != nil {
+		return subtle.ConstantTimeCompare([]byte(p.sessionCSRF(sess)), []byte(got)) == 1
+	}
 	cookie, err := r.Cookie(csrfCookie)
-	return err == nil && subtle.ConstantTimeCompare([]byte(cookie.Value), []byte(r.PostForm.Get("csrf"))) == 1
+	return err == nil && len(cookie.Value) >= 32 && subtle.ConstantTimeCompare([]byte(cookie.Value), []byte(got)) == 1
+}
+
+// sessionCSRF is the CSRF token for forms shown to a session.
+func (p *Provider) sessionCSRF(sess *session) string {
+	mac := hmac.New(sha256.New, p.keys.subkey("csrf"))
+	mac.Write([]byte(sess.key))
+	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+}
+
+// sameOrigin reports whether a form was posted from the provider's own pages, as far
+// as the browser says: other hosts under the domain count as the same site, so the
+// browser sends them the provider's cookies, but not as the same origin.
+func (p *Provider) sameOrigin(r *http.Request) bool {
+	if origin := r.Header.Get("Origin"); origin != "" && origin != p.issuer.Scheme+"://"+p.issuer.Host {
+		return false
+	}
+	switch r.Header.Get("Sec-Fetch-Site") {
+	case "", "same-origin", "none":
+		return true
+	}
+	return false
 }
 
 func (p *Provider) parseForm(w http.ResponseWriter, r *http.Request) bool {
+	if !p.sameOrigin(r) {
+		p.message(w, http.StatusForbidden, "Form refused", "That form came from another site.")
+		return false
+	}
 	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "bad form", http.StatusBadRequest)
