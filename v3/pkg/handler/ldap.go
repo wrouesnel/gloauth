@@ -314,6 +314,10 @@ func (h ldapHandler) Search(boundDN string, searchReq ldap.SearchRequest, conn n
 
 	for _, filter := range filters {
 		attbits := h.attm.FindStringSubmatch(filter)
+		if attbits == nil {
+			// not attribute=value, as in an ordering or extensible match
+			continue
+		}
 		for _, entry := range sr.Entries {
 			foundattname := false
 			for _, attribute := range entry.Attributes {
