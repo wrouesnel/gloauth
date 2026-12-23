@@ -3,7 +3,7 @@ inspired by glauth/glauth, developed as its own software: changes aren't meant t
 back upstream. Upstream changes can still be merged in when they're useful, so prefer
 changes that don't needlessly rewrite upstream code.
 
-The Go module is in `v2/` (module `github.com/glauth/glauth/v2`). The repository
+The Go module is in `v2/` (module `github.com/wrouesnel/gloauth/v3`). The repository
 root holds a separate module for the build system (`magefile.go`), joined by
 `go.work`.
 

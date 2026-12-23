@@ -90,7 +90,7 @@ const (
 	constReleaseDir  = "release"
 	constCoverFile   = ".cover.out"
 	constJunitDir    = ".junit"
-	constModuleDir   = "v2"
+	constModuleDir   = "v3"
 )
 
 const (

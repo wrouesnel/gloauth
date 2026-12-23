@@ -1,5 +1,5 @@
 // Module for the build system (magefile.go). GLAuth itself is the v2 module.
-module github.com/glauth/glauth/build
+module github.com/wrouesnel/gloauth/build
 
 go 1.27.1
 
