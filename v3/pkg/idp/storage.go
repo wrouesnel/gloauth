@@ -110,7 +110,7 @@ func (s *storage) expire(now time.Time) {
 
 func randomID() string {
 	b := make([]byte, 32)
-	if _, err := rand.Read(b); err != nil {
+	if _, err := rand.Read(b); err != nil { // coverage:ignore: crypto/rand.Read never returns an error
 		panic(err)
 	}
 	return base64.RawURLEncoding.EncodeToString(b)

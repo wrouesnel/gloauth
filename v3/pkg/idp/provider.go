@@ -32,6 +32,13 @@ const (
 	defaultOfflineIdle      = 30 * 24 * time.Hour
 )
 
+// Run's defaults, which tests change.
+var (
+	defaultListen = "0.0.0.0:8080"
+	// maintenanceInterval is how often Run expires old state and reloads the admin file.
+	maintenanceInterval = time.Minute
+)
+
 // Provider is an OpenID Connect provider, served as an http.Handler.
 type Provider struct {
 	cfg         config.OIDC
@@ -196,11 +203,12 @@ func (p *Provider) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (p *Provider) Run(ctx context.Context) error {
 	listen := p.cfg.Listen
 	if listen == "" {
-		listen = "0.0.0.0:8080"
+		listen = defaultListen
 	}
 	srv := &http.Server{Addr: listen, Handler: p, ReadHeaderTimeout: 10 * time.Second}
+	interval := maintenanceInterval
 	go func() {
-		ticker := time.NewTicker(time.Minute)
+		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 		for {
 			select {

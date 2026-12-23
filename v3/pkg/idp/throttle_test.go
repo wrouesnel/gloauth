@@ -54,3 +54,29 @@ func TestThrottleUsernameCase(t *testing.T) {
 		t.Fatalf("%d guesses in different cases had their passwords checked, want at most %d", n, throttleFailures)
 	}
 }
+
+// expire forgets failures once they're older than the window, keeping newer ones.
+func TestThrottleExpire(t *testing.T) {
+	th := newThrottle()
+	start := time.Now()
+	for i := 0; i < throttleFailures; i++ {
+		th.start("old", start)
+		th.finish("old", true, start)
+	}
+	th.start("new", start)
+	th.finish("new", true, start.Add(throttleWindow/2))
+	if th.start("old", start.Add(time.Second)) {
+		t.Fatal("not refused after too many failures")
+	}
+
+	th.expire(start.Add(throttleWindow))
+	if _, ok := th.failures["old"]; ok {
+		t.Error("failures older than the window kept")
+	}
+	if len(th.failures["new"]) != 1 {
+		t.Errorf("a failure within the window forgotten: %v", th.failures["new"])
+	}
+	if !th.start("old", start.Add(throttleWindow)) {
+		t.Error("still refused after the window passed")
+	}
+}

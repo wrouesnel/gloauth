@@ -138,7 +138,7 @@ func validPort(u *url.URL) bool {
 	}
 	n := 0
 	for _, r := range port {
-		if r < '0' || r > '9' {
+		if r < '0' || r > '9' { // coverage:ignore: url.URL.Port only returns digits, so this only guards against that changing
 			return false
 		}
 		if n = n*10 + int(r-'0'); n > 65535 {

@@ -4,12 +4,16 @@ import (
 	tls "crypto/tls"
 	"crypto/x509"
 	"encoding/pem"
+	"fmt"
 
 	"github.com/rs/zerolog"
 )
 
 var (
 	log zerolog.Logger
+
+	// systemCertPool is x509.SystemCertPool; tests replace it.
+	systemCertPool = x509.SystemCertPool
 )
 
 var secureCipherSuites = []uint16{
@@ -51,12 +55,8 @@ func MakeTLS(clientCert, key []byte, legacy bool) (*tls.Config, error) {
 	log.Debug().Str("client.certificate", string(clientCert))
 	log.Debug().Interface("certificate", cert)
 
-	if err != nil {
-		return nil, err
-	}
-
 	// Get the SystemCertPool, continue with an empty pool on error
-	rootCAs, err := x509.SystemCertPool()
+	rootCAs, err := systemCertPool()
 
 	if rootCAs == nil {
 		rootCAs = x509.NewCertPool()
@@ -68,7 +68,7 @@ func MakeTLS(clientCert, key []byte, legacy bool) (*tls.Config, error) {
 	for _, cert := range DecodePEM(clientCert).Certificate {
 		x509Cert, err := x509.ParseCertificate(cert)
 		if err != nil {
-			log.Error().Err(err).Msg("issue parsing cert PEM")
+			return nil, fmt.Errorf("parsing a certificate of the chain: %w", err)
 		}
 		rootCAs.AddCert(x509Cert)
 	}

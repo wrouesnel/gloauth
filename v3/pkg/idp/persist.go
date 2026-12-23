@@ -52,7 +52,7 @@ func openStateDB(path string, log zerolog.Logger) (*stateDB, error) {
 		return nil, err
 	}
 	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)")
-	if err != nil {
+	if err != nil { // coverage:ignore: sql.Open only fails for an unregistered driver, and sqlite is imported here
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
