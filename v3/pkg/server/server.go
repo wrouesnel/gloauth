@@ -4,8 +4,10 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"net"
 	"plugin"
 	"strings"
+	"sync/atomic"
 
 	_tls "github.com/wrouesnel/gloauth/v3/internal/tls"
 
@@ -33,7 +35,11 @@ var openPlugin = func(path string) (pluginSymbols, error) {
 type LdapSvc struct {
 	c        *config.Config
 	yubiAuth *yubigo.YubiAuth
-	l        *ldap.Server
+	l        *ldap.Server // serves LDAP
+	ls       *ldap.Server // serves LDAPS: a copy of l, as NewServer explains
+
+	// ldapServing and ldapsServing are set once l and ls are serving.
+	ldapServing, ldapsServing atomic.Bool
 
 	ldapstls *tls.Config
 	monitor  monitoring.MonitorInterface
@@ -215,13 +221,25 @@ func NewServer(opts ...Option) (*LdapSvc, error) {
 
 	monitoring.NewLDAPMonitorWatcher(s.l, s.monitor, &s.log)
 
+	// LDAPS is served by a copy of the server, with the same handlers, settings and
+	// statistics, but a Quit channel of its own: Serve closes the channel as it
+	// stops, so two can't share one.
+	ls := *s.l
+	ls.Quit = make(chan bool)
+	s.ls = &ls
+
 	return &s, nil
 }
 
 // ListenAndServe listens on the TCP network address s.c.LDAP.Listen.
 func (s *LdapSvc) ListenAndServe() error {
 	s.log.Info().Str("address", s.c.LDAP.Listen).Msg("LDAP server listening")
-	return s.l.ListenAndServe(s.c.LDAP.Listen)
+	listener, err := net.Listen("tcp", s.c.LDAP.Listen)
+	if err != nil {
+		return err
+	}
+	s.ldapServing.Store(true)
+	return s.l.Serve(listener)
 }
 
 // ListenAndServeTLS listens on the TCP network address s.c.LDAPS.Listen.
@@ -231,10 +249,17 @@ func (s *LdapSvc) ListenAndServeTLS() error {
 	if err != nil {
 		return err
 	}
-	return s.l.Serve(listener)
+	s.ldapsServing.Store(true)
+	return s.ls.Serve(listener)
 }
 
-// Shutdown ends listeners by sending true to the ldap serves quit channel.
+// Shutdown stops the listeners that are serving, so that their ListenAndServe
+// and ListenAndServeTLS calls return.
 func (s *LdapSvc) Shutdown() {
-	s.l.Quit <- true
+	if s.ldapServing.Load() {
+		s.l.Quit <- true
+	}
+	if s.ldapsServing.Load() {
+		s.ls.Quit <- true
+	}
 }
