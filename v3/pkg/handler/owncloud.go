@@ -297,11 +297,15 @@ func (h ownCloudHandler) login(name, pw string) bool {
 	}
 	req.SetBasicAuth(name, pw)
 	resp, err := h.client.Do(req)
-	if err != nil || resp.StatusCode != http.StatusOK {
-		h.log.Error().Err(err).Int("status", resp.StatusCode).Msg("failed login")
+	if err != nil {
+		h.log.Error().Err(err).Msg("failed login")
 		return false
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		h.log.Error().Int("status", resp.StatusCode).Msg("failed login")
+		return false
+	}
 	return true
 }
 
