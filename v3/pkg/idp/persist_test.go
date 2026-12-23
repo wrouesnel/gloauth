@@ -112,3 +112,13 @@ func TestStateFilePermissions(t *testing.T) {
 		}
 	}
 }
+
+func TestStateFileUnusable(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, stateDBFile), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := New(config.OIDC{Domain: "example.test", StateDir: dir}, users, zerolog.Nop()); err == nil {
+		t.Fatal("a state file that can't be opened was accepted")
+	}
+}
