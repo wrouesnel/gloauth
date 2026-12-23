@@ -74,4 +74,8 @@ func TestCapitalisedNames(t *testing.T) {
 	if _, u, _ := h.FindUser(context.Background(), "eve", false); u.UIDNumber != 1005 {
 		t.Errorf("eve: got uid %d, want 1005", u.UIDNumber)
 	}
+	// Two accounts matching in another case are ambiguous, so neither is found.
+	if found, _, _ := h.FindUser(context.Background(), "EVE", false); found {
+		t.Error("EVE, matching both Eve and eve, was found")
+	}
 }

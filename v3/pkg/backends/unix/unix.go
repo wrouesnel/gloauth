@@ -214,7 +214,7 @@ func (h unixHandler) FindUser(ctx context.Context, userName string, searchByUPN 
 	if err != nil {
 		return false, config.User{}, err
 	}
-	a, found := snap.accountByName[userName]
+	a, found := snap.lookUp(userName)
 	if !found || !h.accountVisible(snap, a) {
 		return false, config.User{}, nil
 	}

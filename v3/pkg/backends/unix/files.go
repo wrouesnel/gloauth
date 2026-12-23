@@ -280,6 +280,25 @@ func parseAccountFiles(passwdPath, shadowPath, groupPath string) (*snapshot, err
 	return snap, nil
 }
 
+// lookUp finds an account by name. Bind DNs reach the backend lowercased, so failing
+// an exact match, an account whose name is the only one to match in another case is
+// found.
+func (s *snapshot) lookUp(name string) (*account, bool) {
+	if a, ok := s.accountByName[name]; ok {
+		return a, true
+	}
+	var match *account
+	for n, a := range s.accountByName {
+		if strings.EqualFold(n, name) {
+			if match != nil {
+				return nil, false
+			}
+			match = a
+		}
+	}
+	return match, match != nil
+}
+
 // maxLineLength is the longest line read from the account files.
 const maxLineLength = 16 << 20
 
