@@ -572,6 +572,8 @@ func (h ldapHandler) getBestServer() (ldapBackend, error) {
 		return ldapBackend{}, err // coverage:ignore: "30m" is a constant, valid duration
 	}
 	bestping := forever
+	h.lock.Lock()
+	defer h.lock.Unlock()
 	for _, s := range h.servers {
 		if s.Status == Up && s.Ping < bestping {
 			favorite = s
