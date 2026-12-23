@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/rs/zerolog"
-	"go.opentelemetry.io/otel/trace"
+	"go.opentelemetry.io/otel/trace/noop"
 
 	"github.com/glauth/ldap"
 	"github.com/wrouesnel/gloauth/v3/pkg/config"
@@ -50,7 +50,7 @@ func TestFailedBindsCountTowardsLimit(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := limitedBindHandler()
-			helper := NewLDAPOpsHelper(trace.NewNoopTracerProvider().Tracer("bind-test"))
+			helper := NewLDAPOpsHelper(noop.NewTracerProvider().Tracer("bind-test"))
 			conn, peer := net.Pipe()
 			defer conn.Close()
 			defer peer.Close()
