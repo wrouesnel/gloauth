@@ -760,8 +760,9 @@ func (s *storage) TerminateSession(_ context.Context, userID, clientID string) e
 func (s *storage) GetRefreshTokenInfo(_ context.Context, clientID, token string) (string, string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	rt, ok := s.refreshTokens[secretKey(token)]
-	if !ok || rt.clientID != clientID {
+	// A replaced token still usable for a lost reply names its sign-in's current one.
+	rt, _ := s.liveRefreshToken(token, time.Now())
+	if rt == nil || rt.clientID != clientID {
 		return "", "", op.ErrInvalidRefreshToken
 	}
 	return rt.user.Username, rt.key, nil
