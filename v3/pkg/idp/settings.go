@@ -124,7 +124,7 @@ func (p *Provider) buildSettings(a adminSettings) (*settings, error) {
 		}
 	}
 	for _, b := range a.Blocks {
-		s.blocks[b.Client] = b
+		s.blocks[strings.ToLower(b.Client)] = b
 	}
 	return s, nil
 }
@@ -140,9 +140,20 @@ func checkRedirectPattern(pattern string) error {
 	return nil
 }
 
+// blocked returns the block on an application, whatever the case of its ID.
 func (s *settings) blocked(id string, now time.Time) (block, bool) {
-	b, ok := s.blocks[id]
+	b, ok := s.blocks[strings.ToLower(id)]
 	return b, ok && b.active(now)
+}
+
+// configuredHost reports whether a configured client's ID is host in another case.
+func (s *settings) configuredHost(host string) bool {
+	for id := range s.clients {
+		if id != host && strings.ToLower(id) == host {
+			return true
+		}
+	}
+	return false
 }
 
 // loadAdminSettings reads the admin file; a missing file means no admin settings.

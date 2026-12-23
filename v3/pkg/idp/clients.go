@@ -60,7 +60,10 @@ func (p *Provider) lookupClient(id string) (*client, error) {
 			loginURL:     p.loginURL,
 		}, nil
 	}
-	if !trustedHost(s.trustedDomains, host) || host == strings.ToLower(p.issuer.Hostname()) {
+	// An implicit client's ID is its host name in lower case, and isn't another case of
+	// a configured client's ID, so that one application has one set of limits.
+	if id != host || s.configuredHost(host) || !trustedHost(s.trustedDomains, host) ||
+		host == strings.ToLower(p.issuer.Hostname()) {
 		return nil, errUnknownClient
 	}
 	return &client{id: id, name: host, host: host, loginURL: p.loginURL}, nil

@@ -174,8 +174,8 @@ func (p *Provider) appRows(s *settings, now time.Time) []appRow {
 	for id := range s.clients {
 		ids[id] = true
 	}
-	for id := range s.blocks {
-		ids[id] = true
+	for _, b := range s.blocks {
+		ids[b.Client] = true
 	}
 	for id := range recent {
 		ids[id] = true
@@ -237,7 +237,7 @@ func (p *Provider) adminBlock(w http.ResponseWriter, r *http.Request, admin *ses
 		b.Until = now.Add(duration).UTC()
 	}
 	err := p.updateAdmin(func(a *adminSettings) error {
-		a.Blocks = append(slices.DeleteFunc(a.Blocks, func(old block) bool { return old.Client == id || !old.active(now) }), b)
+		a.Blocks = append(slices.DeleteFunc(a.Blocks, func(old block) bool { return strings.EqualFold(old.Client, id) || !old.active(now) }), b)
 		return nil
 	})
 	if err != nil {
@@ -252,7 +252,7 @@ func (p *Provider) adminBlock(w http.ResponseWriter, r *http.Request, admin *ses
 func (p *Provider) adminUnblock(w http.ResponseWriter, r *http.Request, admin *session) {
 	id := r.PostForm.Get("client")
 	err := p.updateAdmin(func(a *adminSettings) error {
-		a.Blocks = slices.DeleteFunc(a.Blocks, func(old block) bool { return old.Client == id })
+		a.Blocks = slices.DeleteFunc(a.Blocks, func(old block) bool { return strings.EqualFold(old.Client, id) })
 		return nil
 	})
 	if err != nil {
