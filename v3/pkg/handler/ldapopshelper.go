@@ -331,7 +331,7 @@ func (l LDAPOpsHelper) Search(ctx context.Context, h LDAPOpsHandler, bindDN stri
 	if !strings.HasSuffix(bindDN, fmt.Sprintf(",%s", baseDN)) {
 		return ldap.ServerSearchResult{ResultCode: ldap.LDAPResultInsufficientAccessRights}, fmt.Errorf("Search Error: BindDN %s not in our BaseDN %s", bindDN, h.GetBackend().BaseDN) // coverage:ignore: searchCheckBindDN only returns bind DNs under baseDN
 	}
-	if !strings.HasSuffix(searchBaseDN, h.GetBackend().BaseDN) {
+	if !strings.HasSuffix(searchBaseDN, baseDN) {
 		return ldap.ServerSearchResult{ResultCode: ldap.LDAPResultInsufficientAccessRights}, fmt.Errorf("Search Error: search BaseDN %s is not in our BaseDN %s", searchBaseDN, h.GetBackend().BaseDN)
 	}
 	// Unless globally ignored, a user needs a search capability for the requested
@@ -681,7 +681,7 @@ func (l LDAPOpsHelper) searchMaybePosixAccounts(ctx context.Context, h LDAPOpsHa
 	// Filter out entries, that are not in the search base dn
 	entries := []*ldap.Entry{}
 	for _, e := range unscopedEntries {
-		if strings.HasSuffix(e.DN, searchBaseDN) {
+		if strings.HasSuffix(strings.ToLower(e.DN), searchBaseDN) {
 			entries = append(entries, e)
 		}
 	}
@@ -732,7 +732,7 @@ func (l LDAPOpsHelper) topLevelUsersNode(ctx context.Context, searchBaseDN strin
 func (l LDAPOpsHelper) preFilterEntries(ctx context.Context, searchBaseDN string, entries []*ldap.Entry) (resultentries []*ldap.Entry) {
 	filteredEntries := []*ldap.Entry{}
 	for _, entry := range entries {
-		if strings.HasSuffix(entry.DN, searchBaseDN) {
+		if strings.HasSuffix(strings.ToLower(entry.DN), searchBaseDN) {
 			filteredEntries = append(filteredEntries, entry)
 		}
 	}
