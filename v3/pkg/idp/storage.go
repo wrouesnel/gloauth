@@ -669,6 +669,7 @@ func (s *storage) CreateAccessAndRefreshTokens(ctx context.Context, req op.Token
 	defer s.mu.Unlock()
 
 	var rt *refreshToken
+	var issued []string // the scopes of the tokens issued now
 	token := randomID()
 	switch r := req.(type) {
 	case *authRequest:
@@ -692,9 +693,10 @@ func (s *storage) CreateAccessAndRefreshTokens(ctx context.Context, req op.Token
 		} else {
 			rt.expires = r.authTime.Add(s.p.settings.Load().sessionLifetime)
 		}
+		issued = rt.scopes
 	case *refreshToken:
 		old, retry := s.liveRefreshToken(current, now)
-		if old == nil || old != r {
+		if old == nil || old.key != r.key {
 			// Used up, or ended while the user was being looked up.
 			return "", "", time.Time{}, oidc.ErrInvalidGrant()
 		}
@@ -713,15 +715,20 @@ func (s *storage) CreateAccessAndRefreshTokens(ctx context.Context, req op.Token
 			s.retired[r.key] = retiredToken{handle: r.handle, successor: successor,
 				graceUntil: now.Add(refreshGrace), until: now.Add(reuseMemory)}
 		}
-		rt = r
+		// r is zitadel's copy, with the scopes asked for now; the stored token keeps
+		// the scopes the user agreed to.
+		stored := *old
+		rt = &stored
+		r.user = user // for the ID token zitadel makes from r
 		rt.user, rt.lastUsed = user, now
+		issued = r.scopes
 		if rt.offline {
 			rt.expires = s.offlineExpiry(rt, now)
 		}
 	default:
 		return "", "", time.Time{}, errNoGrant
 	}
-	at := s.newAccessToken(rt.sessionKey, rt.clientID, user, rt.audience, rt.scopes, rt.offline)
+	at := s.newAccessToken(rt.sessionKey, rt.clientID, user, rt.audience, issued, rt.offline)
 	rt.key = secretKey(token)
 	rt.accessID = at.id
 	s.refreshTokens[rt.key] = rt
@@ -736,7 +743,11 @@ func (s *storage) TokenRequestByRefreshToken(_ context.Context, token string) (o
 	if rt == nil {
 		return nil, op.ErrInvalidRefreshToken
 	}
-	return rt, nil
+	// zitadel narrows the request's scopes to those asked for, and reads it without
+	// the lock, so it gets a copy of its own.
+	request := *rt
+	request.scopes = slices.Clone(rt.scopes)
+	return &request, nil
 }
 
 func (s *storage) TerminateSession(_ context.Context, userID, clientID string) error {
