@@ -45,7 +45,7 @@ type ldapHandler struct {
 	monitor monitoring.MonitorInterface
 	tracer  trace.Tracer
 
-	// exit ends the process when the directory can't be used, and pingEvery is how
+	// exit ends the process when the configuration can't be used, and pingEvery is how
 	// often its servers are checked: ldapExit and ldapPingEvery, which tests change.
 	exit      func(code int)
 	pingEvery time.Duration
@@ -456,32 +456,22 @@ func (h ldapHandler) Close(boundDn string, conn net.Conn) error {
 }
 
 // monitorServers tests server connectivity before listening, then keeps it updated.
+// While no server is healthy, the backend's requests fail, and it carries on
+// checking until one is back.
 func (h *ldapHandler) monitorServers() {
-	err := h.ping()
-	if err != nil {
+	if err := h.ping(); err != nil {
 		h.log.Error().Err(err).Msg("could not ping server")
-		h.exit(1)
-		// TODO return error
 	}
 	go func() {
 		for {
 			select {
 			case <-h.doPing:
 				h.log.Warn().Msg("doPing requested due to server failure")
-				err = h.ping()
-				if err != nil {
-					h.log.Error().Err(err).Msg("could not ping server")
-					h.exit(1)
-					// TODO return error
-				}
 			case <-time.NewTimer(h.pingEvery).C:
 				h.log.Warn().Msg("doPing after timeout")
-				err = h.ping()
-				if err != nil {
-					h.log.Error().Err(err).Msg("could not ping server")
-					h.exit(1)
-					// TODO return error
-				}
+			}
+			if err := h.ping(); err != nil {
+				h.log.Error().Err(err).Msg("could not ping server")
 			}
 		}
 	}()
