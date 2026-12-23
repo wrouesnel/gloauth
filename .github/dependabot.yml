@@ -18,7 +18,7 @@ updates:
       github-actions-major:
         patterns: ["*"]
         update-types: ["major"]
-  # The build system at the root and the server in v2/, updated together.
+  # The build system at the root and the server in v3/, updated together.
   - package-ecosystem: "gomod"
     directories: ["/", "/v2"]
     schedule:

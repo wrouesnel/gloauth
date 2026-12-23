@@ -1,14 +1,6 @@
+# gloauth: an LDAP server with a light OpenID Connect provider
 
-# GLAuth: LDAP authentication server for developers
-[![Official GLAuth Website](https://img.shields.io/badge/Official%20GLAuth%20Website-glauth.github.io-brightgreen?style=plastic)](https://glauth.github.io/)
-[![kittens dns](https://img.shields.io/badge/kittens%20dns-github-blue?style=plastic)](https://github.com/fusion/kittendns)
-[![wing vpn](https://img.shields.io/badge/wing%20vpn-github-orange?style=plastic)](https://github.com/fusion/wing-vpn)
-
-Go-lang LDAP Authentication (GLAuth) is a secure, easy-to-use, LDAP server w/ configurable backends.
-
-![GitHub all releases](https://img.shields.io/github/downloads/glauth/glauth/total)
-![Docker pulls](https://badgen.net/docker/pulls/glauth/glauth)
-![GitHub last commit (branch)](https://img.shields.io/github/last-commit/glauth/glauth/master)
+gloauth is a secure, easy-to-use LDAP server with configurable backends, and an OpenID Connect provider that signs users in to applications against the same accounts. It began as a fork of [GLAuth](https://github.com/glauth/glauth), and is developed as its own software.
 
 * Centrally manage accounts across your infrastructure
 * Centrally manage SSH keys, Linux accounts, and passwords for cloud servers.
@@ -19,19 +11,34 @@ Go-lang LDAP Authentication (GLAuth) is a secure, easy-to-use, LDAP server w/ co
 
 Use it to centralize account management across your Linux servers, your OSX machines, and your support applications (Jenkins, Apache/Nginx, Graylog2, and many more!).
 
-### About this fork
-This is a fork inspired by [glauth/glauth](https://github.com/glauth/glauth), developed as its own software rather than to contribute back upstream. It differs in that:
+### How it differs from GLAuth
+gloauth is developed as its own software rather than to contribute back to GLAuth. It differs in that:
 
 - Every backend is compiled into one binary, with no cgo: `config`, `ldap`, `owncloud`, `sqlite`, `mysql`, `postgres` and `unix`. `unix` serves the host's `passwd`, `shadow` and `group` and checks passwords against `shadow` itself. It can publish users' email addresses as `mail`, from a GECOS field (`mailGecosField = 5` reads `useradd -c "Full Name,,,,someone@example.com"`) or a template (`mailTemplate = "{uid}@example.com"`); see `docker-default.cfg`. The `pam` backend needs cgo, so it's only built with `GO_BUILD_TAGS=pam`.
-- It is built with [mage](https://magefile.org): `go run mage.go binary` builds `./glauth`, and `go run mage.go -l` lists the other targets (`test`, `lint`, `style`, `releaseAll`, …). The container image is `ghcr.io/wrouesnel/glauth`.
-- Releases are tagged `wrouesnel-v<semver>`, and its versions carry a `+wrouesnel` marker, e.g. `v2.6.0+wrouesnel`.
+- It is built with [mage](https://magefile.org): `go run mage.go binary` builds `./gloauth`, and `go run mage.go -l` lists the other targets (`test`, `lint`, `style`, `releaseAll`, …). The container image is `ghcr.io/wrouesnel/gloauth`.
+- Releases are tagged `v<semver>`, from `v3.0.0`. Before it was renamed, this fork's releases were `wrouesnel-v2.x`.
 - It is also an OpenID Connect provider, so applications that don't speak LDAP can sign users in against the same accounts. See below.
-- The `ldap` backend, which forwards binds and searches to another directory (as Active Directory), can add attributes of a site's own to the entries it forwards, through augmenters (`v2/pkg/augment`) a backend names in `augment = [...]`. The directory still decides who exists and who may bind. None are built in yet.
+- The `ldap` backend, which forwards binds and searches to another directory (as Active Directory), can add attributes of a site's own to the entries it forwards, through augmenters (`v3/pkg/augment`) a backend names in `augment = [...]`. The directory still decides who exists and who may bind. None are built in yet.
 - TLS certificates and keys read from files (`[ldap]` StartTLS, `[ldaps]`, `[api]` and `[oidc]`) are reloaded when they change, within ten seconds, so renewing a certificate doesn't need a restart. If the new files don't make a valid pair yet, as halfway through a renewal, the previous certificate stays in use until they do. Certificates given inline in the config are only read at start.
+
+### Upgrading from glauth
+
+gloauth 3.0.0 is the release that renamed this fork from glauth. What changed:
+
+- The binary is `gloauth`, the container image `ghcr.io/wrouesnel/gloauth` and its entrypoint `/bin/gloauth`. The Go module is `github.com/wrouesnel/gloauth/v3`.
+- Logs sent to syslog are tagged `gloauth`.
+
+What still works as before, so a deployment only needs the new binary:
+
+- Config files are unchanged, including the container's default `/config/glauth.crt` and `/config/glauth.key`.
+- Browsers signed in to the OIDC provider stay signed in: the old `glauth_session` cookie is still read, and is replaced when the user next signs in.
+- OIDC signing keys and `derived` client secrets stay the same.
+- The `pam` backend uses the `gloauth` PAM service, or `glauth` when only that one is set up.
+- Prometheus metric names are unchanged.
 
 ### OpenID Connect
 
-glauth can sign users in to applications with OpenID Connect, checking passwords against its own LDAP server. It is meant for a domain you control, served at `https://auth.<domain>`.
+gloauth can sign users in to applications with OpenID Connect, checking passwords against its own LDAP server. It is meant for a domain you control, served at `https://auth.<domain>`.
 
 Applications under the domain don't need registering. To connect one, give it:
 
@@ -49,15 +56,15 @@ Signing in to one application signs the browser in to all of them for `sessionLi
   enabled = true
   domain = "example.com"           # issuer https://auth.example.com; apps on *.example.com are trusted
   listen = "0.0.0.0:8080"          # plain HTTP, for a reverse proxy that terminates TLS
-  stateDir = "/var/lib/glauth"     # keeps the signing keys across restarts
+  stateDir = "/var/lib/gloauth"     # keeps the signing keys across restarts
   # trustedDomains = ["lab.example.org"]
   # adminGroups = ["admins"]       # may manage the provider at https://auth.example.com/admin
-  # clientSecrets = "derived"      # apps must use the secret from: glauth -c <config> --oidc-secret <client-id>
+  # clientSecrets = "derived"      # apps must use the secret from: gloauth -c <config> --oidc-secret <client-id>
   [oidc.branding]
     name = "Example"               # shown on the sign-in page
     # logo = "/config/logo.svg"
     # css = "/config/auth.css"     # loaded after the built-in stylesheet
-    # templates = "/config/templates"  # replaces layout.html, login.html or message.html (see v2/pkg/idp/ui)
+    # templates = "/config/templates"  # replaces layout.html, login.html or message.html (see v3/pkg/idp/ui)
 
 # Applications outside the trusted domains, or with rules of their own:
 [[oidc.clients]]
@@ -67,9 +74,9 @@ Signing in to one application signs the browser in to all of them for `sessionLi
   # redirectURIs = ["https://grafana.example.com/login/generic_oauth"]  # ** matches any path
 ```
 
-The provider binds to LDAP as the user who is signing in and reads their own entry, so it needs no service account. By default it uses the same process's LDAP listener. To run it separately, for example without access to `/etc/shadow`, give a second glauth a config with only an `[oidc]` section, `[ldaps] enabled = false`, and `ldap = "ldap://ldap-host:3893"` and `baseDN` set. See `v2/sample-oidc.cfg`.
+The provider binds to LDAP as the user who is signing in and reads their own entry, so it needs no service account. By default it uses the same process's LDAP listener. To run it separately, for example without access to `/etc/shadow`, give a second gloauth a config with only an `[oidc]` section, `[ldaps] enabled = false`, and `ldap = "ldap://ldap-host:3893"` and `baseDN` set. See `v3/sample-oidc.cfg`.
 
-Against Active Directory, or a glauth whose `ldap` backend forwards to it, users bind by their UPN, and their entries are found by `sAMAccountName`: set `bindFormat = "{username}@example.com"` and `userFilter = "(&(objectClass=user)(sAMAccountName={username}))"` in `[oidc]`. AD refuses the bind of a disabled or locked-out account, so the provider signs them in no more than AD would.
+Against Active Directory, or a gloauth whose `ldap` backend forwards to it, users bind by their UPN, and their entries are found by `sAMAccountName`: set `bindFormat = "{username}@example.com"` and `userFilter = "(&(objectClass=user)(sAMAccountName={username}))"` in `[oidc]`. AD refuses the bind of a disabled or locked-out account, so the provider signs them in no more than AD would.
 
 #### Administration
 
@@ -88,29 +95,24 @@ Changes are saved to `adminFile` (default `<stateDir>/oidc-admin.toml`), which i
 
 Limitation for now:
 
-- Five wrong passwords for a user name within five minutes block that name for the rest of the five minutes. glauth's own `limitFailedBinds` counts failures by address, and every sign-in comes from the provider's address, so with OIDC in use, leave it off.
+- Five wrong passwords for a user name within five minutes block that name for the rest of the five minutes. gloauth's own `limitFailedBinds` counts failures by address, and every sign-in comes from the provider's address, so with OIDC in use, leave it off.
 
 ### Contributing
-- Please base all Pull Requests on [dev](https://github.com/glauth/glauth/tree/dev), not master.
-- Format your code automatically using `gofmt -d ./` before committing
+- Format your code with `go run mage.go fmt`, and check it with `go run mage.go style lint test`, before committing.
 
 ### Quickstart
-This quickstart is a great way to try out GLAuth in a non-production environment.  *Be warned that you should take the extra steps to setup SSL (TLS) for production use!*
+This quickstart is a great way to try out gloauth in a non-production environment.  *Be warned that you should take the extra steps to setup SSL (TLS) for production use!*
 
-1. Download a precompiled binary from the [releases](https://github.com/glauth/glauth/releases) page.
-2. Download the [example config file](https://github.com/glauth/glauth/blob/master/v2/sample-simple.cfg).
-3. Start the GLAuth server, referencing the path to the desired config file with `-c`.
-   - `./glauth64 -c sample-simple.cfg`
+1. Download a precompiled binary from the [releases](https://github.com/wrouesnel/gloauth/releases) page.
+2. Download the [example config file](https://github.com/wrouesnel/gloauth/blob/master/v3/sample-simple.cfg).
+3. Start the gloauth server, referencing the path to the desired config file with `-c`.
+   - `./gloauth -c sample-simple.cfg`
 4. Test with traditional LDAP tools
    - For example: `ldapsearch -LLL -H ldap://localhost:3893 -D cn=serviceuser,ou=svcaccts,dc=glauth,dc=com -w mysecret -x -bdc=glauth,dc=com cn=hackers`
 
-### Make Commands
-
-Note - makefile uses git data to inject build-time variables. For best results, run in the context of the git repo.
-
 ### Documentation
 
-<h4 align="center">:point_right: The latest version of GLauth's documentation is available at https://glauth.github.io/ :point_left:</h4>
+GLAuth's documentation at https://glauth.github.io/ also covers gloauth's LDAP server and backends, apart from the differences above.
 
 <hr>
 
@@ -120,12 +122,12 @@ Get started in three short [steps](https://glauth.github.io/docs/quickstart.html
 
 ### Usage:
 ```
-glauth: securely expose your LDAP for external auth
+gloauth: securely expose your LDAP for external auth, with a light OpenID Connect provider
 
 Usage:
-  glauth [options] -c <file|s3url>
-  glauth -h --help
-  glauth --version
+  gloauth [options] -c <file|s3url>
+  gloauth -h --help
+  gloauth --version
 
 Options:
   -c, --config <file>       Config file.
@@ -144,9 +146,9 @@ Options:
 ```
 
 ### Configuration:
-GLAuth can be deployed as a single server using only a local configuration file.  This is great for testing, or for production if you use a tool like Puppet/Chef/Ansible:
+gloauth can be deployed as a single server using only a local configuration file.  This is great for testing, or for production if you use a tool like Puppet/Chef/Ansible:
 ```unix
-glauth -c glauth.cfg
+gloauth -c gloauth.cfg
 ```
 Here's a sample config wth hardcoded users and groups:
 ```toml
@@ -169,18 +171,14 @@ Here's a sample config wth hardcoded users and groups:
   gidnumber = 5501
 ```
 
-More configuration options are documented [here](https://glauth.github.io/docs/file.html) and in this [sample file](https://github.com/glauth/glauth/blob/master/v2/sample-simple.cfg)
+More configuration options are documented [here](https://glauth.github.io/docs/file.html) and in this [sample file](v3/sample-simple.cfg)
 
 ### Backends:
 
-For advanced users, GLAuth supports pluggable backends.  Currently, it can use a local file, S3 or an existing LDAP infrastructure.  Through the use of optional plugins, you can connect SQL databases, PAM, and other datastores.
+For advanced users, gloauth supports pluggable backends.  Currently, it can use a local file, S3 or an existing LDAP infrastructure.  Through the use of optional plugins, you can connect SQL databases, PAM, and other datastores.
 
 ```toml
 [backend]
   datastore = "ldap"
   servers = [ "ldaps://server1:636", "ldaps://server2:636" ]
 ```
-
-# Stargazers over time
-
-[![Stargazers over time](https://starchart.cc/glauth/glauth.svg)](https://starchart.cc/glauth/glauth)

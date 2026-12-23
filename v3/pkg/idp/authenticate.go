@@ -33,17 +33,17 @@ type Authenticator interface {
 }
 
 // usernamePattern limits user names to characters that need no escaping in a DN or
-// filter, which covers POSIX names and the names glauth's backends produce.
+// filter, which covers POSIX names and the names gloauth's backends produce.
 var usernamePattern = regexp.MustCompile(`^[A-Za-z0-9._][A-Za-z0-9._-]*$`)
 
 // LDAPAuthenticator signs in by binding to an LDAP server as the user, then reads the
-// user's own entry. It needs no service account: glauth lets any user read themselves.
+// user's own entry. It needs no service account: gloauth lets any user read themselves.
 type LDAPAuthenticator struct {
 	URL           string // ldap://host:port or ldaps://host:port
 	BaseDN        string
 	NameAttribute string
 	// BindFormat is what the user binds as, with {username} and {baseDN} in it:
-	// by default {nameAttribute}={username},{baseDN}, as glauth names its users.
+	// by default {nameAttribute}={username},{baseDN}, as gloauth names its users.
 	// Active Directory's users bind as {username}@domain.
 	BindFormat string
 	// UserFilter finds the user's own entry, with {username} in it: by default

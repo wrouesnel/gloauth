@@ -19,7 +19,7 @@ func GetVersion() string {
 	// TODO @shipperizer see if it's worth replacing with info.Main.Path
 	// aka github.com/wrouesnel/gloauth/v3 - not great but worth checking
 
-	name := "GLauth"
+	name := "gloauth"
 
 	info, ok := debug.ReadBuildInfo()
 

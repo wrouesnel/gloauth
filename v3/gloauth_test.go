@@ -35,17 +35,17 @@ type testEnv struct {
 	checkemployeetype     string
 }
 
-func glauthBinary() string {
-	if binary := os.Getenv("GLAUTH_TEST_BINARY"); binary != "" {
+func gloauthBinary() string {
+	if binary := os.Getenv("GLOAUTH_TEST_BINARY"); binary != "" {
 		return binary
 	}
 
-	qualified := filepath.Join("bin", runtime.GOOS+runtime.GOARCH, "glauth")
+	qualified := filepath.Join("bin", runtime.GOOS+runtime.GOARCH, "gloauth")
 	if _, err := os.Stat(qualified); err == nil {
 		return qualified
 	}
 
-	distribution := filepath.Join("bin", "glauth-"+runtime.GOOS+"-"+runtime.GOARCH)
+	distribution := filepath.Join("bin", "gloauth-"+runtime.GOOS+"-"+runtime.GOARCH)
 	if runtime.GOOS == "windows" {
 		distribution += ".exe"
 	}
@@ -53,11 +53,11 @@ func glauthBinary() string {
 		return distribution
 	}
 
-	return "bin/glauth"
+	return "bin/gloauth"
 }
 
 func TestProperBuild(t *testing.T) {
-	info, err := os.Stat(glauthBinary())
+	info, err := os.Stat(gloauthBinary())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +109,7 @@ func TestConfigBackendRejectsPasswordlessUserBinds(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	svc := startSvc(t, fmt.Sprintf("127.0.0.1:%d", port), glauthBinary(), "-c", configPath)
+	svc := startSvc(t, fmt.Sprintf("127.0.0.1:%d", port), gloauthBinary(), "-c", configPath)
 	defer stopSvc(svc)
 
 	bindDN := "cn=nopass,dc=glauth,dc=com"
@@ -166,7 +166,7 @@ func ldapOnlyConfig(t *testing.T, source string) string {
 func batteryOfTests(t *testing.T, env *testEnv) {
 	// We aren't checking that "github.com/pquerna/otp/totp" creates correct values.
 	// That's what their own tests are for.
-	// We are checking that the totp code gets through glauth code successfully
+	// We are checking that the totp code gets through gloauth code successfully
 	otpvalue, err := totp.GenerateCode("3hnvnk4ycv44glzigd6s25j4dougs3rk", time.Now())
 	if err != nil {
 		t.Fatal("Failed to generate totp code:", err)
@@ -317,7 +317,7 @@ func TestSampleSimple(t *testing.T) {
 		checkemployeetype:     "cn=hackers",
 	}
 
-	svc := startSvc(t, "127.0.0.1:3893", glauthBinary(), "-c", ldapOnlyConfig(t, "sample-simple.cfg"))
+	svc := startSvc(t, "127.0.0.1:3893", gloauthBinary(), "-c", ldapOnlyConfig(t, "sample-simple.cfg"))
 	batteryOfTests(t, &env)
 	stopSvc(svc)
 }
@@ -364,7 +364,7 @@ func TestSQLiteBackend(t *testing.T) {
 		checkemployeetype:     "",
 	}
 
-	svc := startSvc(t, "127.0.0.1:3893", glauthBinary(), "-c", cfgPath)
+	svc := startSvc(t, "127.0.0.1:3893", gloauthBinary(), "-c", cfgPath)
 	batteryOfTests(t, &env)
 	stopSvc(svc)
 }
@@ -396,7 +396,7 @@ func TestLdapInjection(t *testing.T) {
 		checkemployeetype:     "",
 	}
 
-	svc := startSvc(t, "127.0.0.1:3893", glauthBinary(), "-c", "sample-ldap-injection.cfg")
+	svc := startSvc(t, "127.0.0.1:3893", gloauthBinary(), "-c", "sample-ldap-injection.cfg")
 	batteryOfTests(t, &env)
 	stopSvc(svc)
 }
@@ -410,7 +410,7 @@ func waitForPort(host string, timeout time.Duration) error {
 			err = conn.Bind("_", "_")
 			if err == nil {
 				conn.Close()
-				return fmt.Errorf("Successfully authenticated to glauth. This should not happen")
+				return fmt.Errorf("Successfully authenticated to gloauth. This should not happen")
 			}
 			e := &ldap.Error{}
 			if errors.As(err, &e) && e.ResultCode == 49 {
@@ -433,13 +433,13 @@ func startSvc(t *testing.T, addr string, name string, arg ...string) *exec.Cmd {
 	cmd.Stderr = t.Output()
 	cmd.Stdout = t.Output()
 	if err := cmd.Start(); err != nil {
-		t.Fatal("Failed to start glauth:", err)
+		t.Fatal("Failed to start gloauth:", err)
 	}
 	if err := waitForPort(addr, time.Second*2); err != nil {
-		t.Fatal("Failed to wait for glauth to start:", err)
+		t.Fatal("Failed to wait for gloauth to start:", err)
 	}
 	// the port is listening but the ldap server may not be accepting connections yet
-	// TODO: make glauth listen as the last part of the initialization that way as soon as it listens it can process connections
+	// TODO: make gloauth listen as the last part of the initialization that way as soon as it listens it can process connections
 	return cmd
 }
 

@@ -14,8 +14,11 @@ import (
 )
 
 const (
-	sessionCookie = "glauth_session"
-	csrfCookie    = "glauth_csrf"
+	sessionCookie = "gloauth_session"
+	csrfCookie    = "gloauth_csrf"
+	// legacySessionCookie held the session before gloauth was renamed. It is still
+	// read, so the rename doesn't sign everyone out.
+	legacySessionCookie = "glauth_session"
 )
 
 // loginPage signs the user in to an application: straight away if they already have
@@ -120,18 +123,17 @@ func (p *Provider) loginSubmit(w http.ResponseWriter, r *http.Request) {
 	// Signing in again as the same user renews the browser's session, keeping the
 	// applications' tokens; anyone else gets a session of their own.
 	var sess *session
-	cookie, err := r.Cookie(sessionCookie)
-	if err == nil {
-		sess = p.store.renewSession(cookie.Value, user, now)
+	value, ok := sessionCookieValue(r)
+	if ok {
+		sess = p.store.renewSession(value, user, now)
 	}
 	if sess == nil {
-		var value string
 		sess, value = p.store.newSession(user, now, clientAddress(r), r.UserAgent())
-		cookie = &http.Cookie{Value: value}
 	}
+	p.expireLegacySessionCookie(w, r)
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookie,
-		Value:    cookie.Value,
+		Value:    value,
 		Path:     p.basePath + "/",
 		Expires:  sess.expires,
 		HttpOnly: true,
@@ -253,17 +255,47 @@ func (p *Provider) message(w http.ResponseWriter, status int, title, message str
 }
 
 func (p *Provider) currentSession(r *http.Request, now time.Time) *session {
-	cookie, err := r.Cookie(sessionCookie)
-	if err != nil {
+	value, ok := sessionCookieValue(r)
+	if !ok {
 		return nil
 	}
-	return p.store.session(cookie.Value, now)
+	return p.store.session(value, now)
+}
+
+// sessionCookieValue is the browser's session cookie, under its current name or
+// the name it had before gloauth was renamed.
+func sessionCookieValue(r *http.Request) (string, bool) {
+	for _, name := range []string{sessionCookie, legacySessionCookie} {
+		if cookie, err := r.Cookie(name); err == nil {
+			return cookie.Value, true
+		}
+	}
+	return "", false
+}
+
+// expireLegacySessionCookie removes a session cookie set before gloauth was
+// renamed, once the session is under the current name or ended.
+func (p *Provider) expireLegacySessionCookie(w http.ResponseWriter, r *http.Request) {
+	if _, err := r.Cookie(legacySessionCookie); err != nil {
+		return
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name:     legacySessionCookie,
+		Path:     p.basePath + "/",
+		MaxAge:   -1,
+		HttpOnly: true,
+		Secure:   p.secureCookies(),
+		SameSite: http.SameSiteLaxMode,
+	})
 }
 
 func (p *Provider) clearSession(w http.ResponseWriter, r *http.Request) {
-	if cookie, err := r.Cookie(sessionCookie); err == nil {
-		p.store.endSession(cookie.Value)
+	for _, name := range []string{sessionCookie, legacySessionCookie} {
+		if cookie, err := r.Cookie(name); err == nil {
+			p.store.endSession(cookie.Value)
+		}
 	}
+	p.expireLegacySessionCookie(w, r)
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookie,
 		Path:     p.basePath + "/",

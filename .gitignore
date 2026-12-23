@@ -1,9 +1,9 @@
 .*.swp
-v2/certs/
-v2/bin
-v2/docker/assets/linux
-v2/gl.db
-v2/buildlogs
+v3/certs/
+v3/bin
+v3/docker/assets/linux
+v3/gl.db
+v3/buildlogs
 .idea/
 .vscode/
 .DS_Store
@@ -35,7 +35,7 @@ credentials.json
 secrets.yaml
 secrets.yml
 
-# Local GLAuth config that may contain bind passwords / secrets
+# Local gloauth config that may contain bind passwords / secrets
 config/*.cfg
 !config/sample-simple.cfg
 !config/sample-*.cfg
@@ -50,3 +50,4 @@ config/*.cfg
 /.bin/
 # Symlink to the current platform's binary made by `go run mage.go binary`
 /glauth
+/gloauth

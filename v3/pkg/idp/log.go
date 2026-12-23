@@ -7,9 +7,9 @@ import (
 	"github.com/rs/zerolog"
 )
 
-// zerologHandler passes the OIDC library's slog records to glauth's logger. The
+// zerologHandler passes the OIDC library's slog records to gloauth's logger. The
 // library logs routine client errors at info and above, so it is shifted down a
-// level to keep glauth's own sign-in messages prominent.
+// level to keep gloauth's own sign-in messages prominent.
 type zerologHandler struct {
 	log zerolog.Logger
 }

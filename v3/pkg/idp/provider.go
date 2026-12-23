@@ -1,4 +1,4 @@
-// Package idp is glauth's OpenID Connect provider. It signs users in against glauth's
+// Package idp is gloauth's OpenID Connect provider. It signs users in against gloauth's
 // LDAP server and lets applications under the domains it trusts use it without being
 // registered first.
 package idp

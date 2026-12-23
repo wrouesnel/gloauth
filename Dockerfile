@@ -8,8 +8,8 @@ ARG TARGETARCH
 
 WORKDIR /src
 COPY go.mod go.sum go.work ./
-COPY v2/go.mod v2/go.sum ./v2/
-RUN go mod download && cd v2 && go mod download
+COPY v3/go.mod v3/go.sum ./v3/
+RUN go mod download && cd v3 && go mod download
 
 COPY . .
 RUN go run mage.go releaseBin "${TARGETOS}-${TARGETARCH}" \
@@ -19,14 +19,14 @@ RUN go run mage.go releaseBin "${TARGETOS}-${TARGETARCH}" \
 # Runs as root: it binds ports below 1024 and the unix backend reads shadow.
 FROM gcr.io/distroless/static-debian13
 
-LABEL org.opencontainers.image.title="GLAuth" \
-      org.opencontainers.image.description="A simple LDAP server with config, SQL, LDAP proxy and Unix account backends" \
+LABEL org.opencontainers.image.title="gloauth" \
+      org.opencontainers.image.description="An LDAP server with config, SQL, LDAP proxy and Unix account backends, and a light OpenID Connect provider" \
       org.opencontainers.image.licenses="MIT"
 
-COPY --from=build /out/glauth /bin/glauth
+COPY --from=build /out/gloauth /bin/gloauth
 COPY docker-default.cfg /config/config.cfg
 
 EXPOSE 389 636 5555 8080
 
-ENTRYPOINT ["/bin/glauth"]
+ENTRYPOINT ["/bin/gloauth"]
 CMD ["-c", "/config/config.cfg"]

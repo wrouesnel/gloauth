@@ -155,7 +155,7 @@ type (
 		StateDir   string // where signing keys are kept; keys are regenerated on every start if empty
 		// ClientSecrets says how secrets from applications that aren't listed in Clients are
 		// checked: "ignore" (the default) accepts any secret, "derived" requires the
-		// secret printed by "glauth oidc-secret <client-id>".
+		// secret printed by "gloauth --oidc-secret <client-id>".
 		ClientSecrets   string
 		TrustedDomains  []string      // further domains whose hosts may sign users in; Domain is always trusted
 		SessionLifetime time.Duration // how long a sign-in lasts before the password is asked again (default 12h)

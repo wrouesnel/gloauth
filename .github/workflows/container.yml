@@ -10,7 +10,7 @@ on:
       - master
   push:
     tags:
-      - wrouesnel-v*
+      - v[0-9]+.[0-9]+.[0-9]+*
 
 permissions:
   contents: read
@@ -65,10 +65,10 @@ jobs:
             # set latest tag for default branch
             type=raw,value=latest,enable={{is_default_branch}}
             type=schedule
-            # Release tags are wrouesnel-v<semver>: tag images 2.6.0, 2.6 and 2.
-            type=match,pattern=^wrouesnel-v(\d+\.\d+\.\d+.*)$,group=1
-            type=match,pattern=^wrouesnel-v(\d+\.\d+)\.\d+$,group=1
-            type=match,pattern=^wrouesnel-v(\d+)\.\d+\.\d+$,group=1
+            # Release tags are v<semver>: tag images 3.0.0, 3.0 and 3.
+            type=match,pattern=^v(\d+\.\d+\.\d+.*)$,group=1
+            type=match,pattern=^v(\d+\.\d+)\.\d+$,group=1
+            type=match,pattern=^v(\d+)\.\d+\.\d+$,group=1
             type=ref,event=branch
             type=ref,event=pr
             type=sha

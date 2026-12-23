@@ -43,7 +43,7 @@ func InitLogging(reqdebug bool, reqsyslog bool, reqstructlog bool) zerolog.Logge
 
 	var logr zerolog.Logger
 	if reqsyslog {
-		s, err := syslog.New(syslog.LOG_INFO, "glauth")
+		s, err := syslog.New(syslog.LOG_INFO, "gloauth")
 		if err == nil {
 			logr = zerolog.New(zerolog.SyslogLevelWriter(s)).Level(level).With().Timestamp().Logger()
 		} else {

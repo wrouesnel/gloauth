@@ -18,7 +18,7 @@ import (
 	"github.com/wrouesnel/gloauth/v3/pkg/server"
 )
 
-// startLDAP runs a glauth LDAP server with a config backend and returns its URL.
+// startLDAP runs a gloauth LDAP server with a config backend and returns its URL.
 func startLDAP(t *testing.T) string {
 	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
@@ -96,7 +96,7 @@ func TestLDAPAuthenticator(t *testing.T) {
 }
 
 // A directory whose users bind by another name than their DN, as Active
-// Directory's do by UPN: glauth takes binds by mail address the same way.
+// Directory's do by UPN: gloauth takes binds by mail address the same way.
 func TestLDAPAuthenticatorBindFormat(t *testing.T) {
 	a := &LDAPAuthenticator{URL: startLDAP(t), BaseDN: "dc=example,dc=com", NameAttribute: "cn",
 		BindFormat: "{username}@example.com",

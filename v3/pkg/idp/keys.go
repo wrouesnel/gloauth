@@ -137,6 +137,8 @@ func writeNew(path string, data []byte) error {
 // subkey derives a key for one purpose from the secret key.
 func (k *keys) subkey(purpose string) []byte {
 	mac := hmac.New(sha256.New, k.secretKey)
+	// The label predates gloauth's rename. Changing it would change every key
+	// and derived client secret.
 	mac.Write([]byte("glauth-oidc\x00" + purpose))
 	return mac.Sum(nil)
 }

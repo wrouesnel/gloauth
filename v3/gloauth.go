@@ -30,14 +30,12 @@ import (
 	"github.com/rs/zerolog"
 )
 
-const programName = "glauth"
-
-var usage = `glauth: securely expose your LDAP for external auth
+var usage = `gloauth: securely expose your LDAP for external auth, with a light OpenID Connect provider
 
 Usage:
-  glauth [options] -c <file|s3 url>
-  glauth -h --help
-  glauth --version
+  gloauth [options] -c <file|s3 url>
+  gloauth -h --help
+  gloauth --version
 
 Options:
   -c, --config <file>       Config file.
@@ -172,7 +170,7 @@ func startService() {
 
 	ldapEnabled := activeConfig.LDAP.Enabled || activeConfig.LDAPS.Enabled
 	if !ldapEnabled {
-		// This process only serves OIDC, against another glauth's LDAP server.
+		// This process only serves OIDC, against another gloauth's LDAP server.
 		runOIDC()
 		return
 	}

@@ -1,4 +1,4 @@
-// Package backends holds the registry of datastores compiled into GLAuth.
+// Package backends holds the registry of datastores compiled into gloauth.
 //
 // Each backend package registers itself from an init function, and the binary
 // selects the backends it ships by importing them (see pkg/backends/all). A

@@ -164,8 +164,8 @@ func loadAdminSettings(path string) (adminSettings, time.Time, error) {
 	return a, info.ModTime(), nil
 }
 
-const adminFileHeader = `# Settings changed on glauth's OIDC admin page, applied over the [oidc] section of
-# the main config. glauth rewrites this file; edits made by hand are picked up within
+const adminFileHeader = `# Settings changed on gloauth's OIDC admin page, applied over the [oidc] section of
+# the main config. gloauth rewrites this file; edits made by hand are picked up within
 # a minute, but comments are not kept.
 `
 

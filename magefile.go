@@ -137,7 +137,7 @@ var toolsBinDir = normalizePath(path.Join(curDir, constToolBinDir))
 var gitHookDir = normalizePath(path.Join(curDir, constGitHookDir))
 var binDir = normalizePath(path.Join(curDir, constBinDir))
 var releaseDir = normalizePath(path.Join(curDir, constReleaseDir))
-// moduleDir holds the glauth Go module. Go commands for the module run there.
+// moduleDir holds the gloauth Go module. Go commands for the module run there.
 var moduleDir = normalizePath(path.Join(curDir, constModuleDir))
 
 // moduleBinDir is where the upstream Makefile builds to.
@@ -219,7 +219,7 @@ var productName = func() string {
 	if name := os.Getenv("PRODUCT_NAME"); name != "" {
 		return name
 	}
-	return "glauth"
+	return "gloauth"
 }()
 
 // Source files.
@@ -231,7 +231,7 @@ var goPkgs func() []string
 
 // goCmds maps each binary to its package, relative to moduleDir.
 var goCmds = map[string]string{
-	"glauth": ".",
+	"gloauth": ".",
 }
 
 // goBuildTags are extra build tags from GO_BUILD_TAGS, e.g. "pam" for the cgo PAM
@@ -291,48 +291,47 @@ func gitOutput(args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// Releases of this fork are tagged wrouesnel-v<semver>, e.g. wrouesnel-v2.6.0.
-// Versions are the semver with versionMarker appended as build metadata, e.g.
-// v2.6.0+wrouesnel, or v2.6.0-3-gabc1234+wrouesnel between releases. Upstream's
-// GLAuth-v* tags are ignored.
-const (
-	versionTagPrefix = "wrouesnel-"
-	versionMarker    = "+wrouesnel"
-)
+// Releases are tagged v<semver>, from v3.0.0. Before gloauth was renamed, this fork
+// tagged its releases wrouesnel-v<semver>, which are still recognised so that commits
+// before v3.0.0 describe themselves. Upstream's v1 and v2 and GLAuth-v* tags are
+// ignored.
+const legacyTagPrefix = "wrouesnel-"
 
-// describeTag runs git describe over this fork's release tags.
+// describeTag runs git describe over this project's release tags.
 func describeTag(args ...string) string {
-	return gitOutput(append([]string{"describe", "--tags", "--match", versionTagPrefix + "v*"}, args...)...)
+	return gitOutput(append([]string{"describe", "--tags",
+		"--match", "v[0-9]*", "--exclude", "v1.*", "--exclude", "v2.*",
+		"--match", legacyTagPrefix + "v*"}, args...)...)
 }
 
-// version is the full version stamped into binaries. VERSION overrides it as is.
+// version is the full version stamped into binaries, e.g. v3.0.0, or
+// v3.0.0-3-gabc1234 between releases. VERSION overrides it as is.
 var version = func() string {
 	if v := os.Getenv("VERSION"); v != "" {
 		return v
 	}
 	if out := describeTag("--dirty"); out != "" {
-		return strings.TrimPrefix(out, versionTagPrefix) + versionMarker
+		return strings.TrimPrefix(out, legacyTagPrefix)
 	}
 
 	// No release tag yet: at least describe the git commit. --always with --match
 	// falls back to the bare commit, ignoring upstream's tags.
 	if out := describeTag("--dirty", "--always"); out != "" {
-		return "v0.0.0-0-" + out + versionMarker
+		return "v0.0.0-0-" + out
 	}
-	return "v0.0.0" + versionMarker
+	return "v0.0.0"
 }()
 
 // versionShort names build directories and release archives. It is the
-// release tag, e.g. wrouesnel-v2.6.0, which avoids a "+" in file names.
-// VERSION_SHORT overrides it.
+// release tag, e.g. v3.0.0. VERSION_SHORT overrides it.
 var versionShort = func() string {
 	if v := os.Getenv("VERSION_SHORT"); v != "" {
 		return v
 	}
 	if out := describeTag("--abbrev=0"); out != "" {
-		return out
+		return strings.TrimPrefix(out, legacyTagPrefix)
 	}
-	return versionTagPrefix + "v0.0.0"
+	return "v0.0.0"
 }()
 
 var concurrency = func() int {
@@ -564,7 +563,7 @@ func concurrencyLimitedBuild(buildCmds ...interface{}) error {
 	return resultErr
 }
 
-// mockgen generates the mocks the tests use, matching go.uber.org/mock in v2/go.mod.
+// mockgen generates the mocks the tests use, matching go.uber.org/mock in v3/go.mod.
 const mockgenTool = "go.uber.org/mock/mockgen@v0.4.0"
 
 // Tools builds build tools of the project and is depended on by all other build targets.
@@ -612,14 +611,16 @@ func Tools() (err error) {
 	return nil
 }
 
-// lintBaseRev is the upstream commit this fork is based on. Linters only report
-// problems in code changed since then, so upstream's own lint debt doesn't fail
-// CI. Move it forward when merging upstream, or override it with LINT_BASE_REV.
+// lintBaseRev is the commit that moved the module to v3/ when the project was
+// renamed gloauth. Linters only report problems in code changed since then, so
+// the lint debt inherited from upstream doesn't fail CI. Code from before the
+// rename was linted against the upstream commit the fork is based on. Override
+// it with LINT_BASE_REV.
 var lintBaseRev = func() string {
 	if rev := os.Getenv("LINT_BASE_REV"); rev != "" {
 		return rev
 	}
-	return "251ec3ef667e7e51f4b38c3f52c048f7f20dfc32"
+	return "9e8d9d7b828c6f1c1ba9da0ba410005126175766"
 }()
 
 //nolint:perfsprint
@@ -795,7 +796,7 @@ func Test() error {
 	for _, pkg := range goPkgs() {
 		coverProfile := path.Join(coverageDir,
 			fmt.Sprintf("%s%s", strings.ReplaceAll(pkg, "/", "-"), ".out"))
-		testErr := goCmd(map[string]string{"CGO_ENABLED": cgoEnabled, "GLAUTH_TEST_BINARY": curPlatform.PlatformBin("glauth")},
+		testErr := goCmd(map[string]string{"CGO_ENABLED": cgoEnabled, "GLOAUTH_TEST_BINARY": curPlatform.PlatformBin("gloauth")},
 			"test", "-v", "-tags", goBuildTags, "-covermode", "count", fmt.Sprintf("-coverprofile=%s", coverProfile),
 			pkg)
 		if testErr != nil {
