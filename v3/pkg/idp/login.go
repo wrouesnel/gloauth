@@ -103,14 +103,14 @@ func (p *Provider) loginSubmit(w http.ResponseWriter, r *http.Request) {
 		clientID = c.id
 	}
 	now := time.Now()
-	if !p.throttle.allowed(username, now) {
+	if !p.throttle.start(username, now) {
 		p.log.Warn().Str("username", username).Str("client", clientID).Msg("oidc: sign-in refused: too many failed attempts")
 		p.showLogin(w, r, http.StatusTooManyRequests, req, c, next, username, "Too many failed attempts. Wait a few minutes and try again.")
 		return
 	}
 	user, err := p.auth.Authenticate(r.Context(), username, password)
+	p.throttle.finish(username, errors.Is(err, ErrInvalidCredentials), time.Now())
 	if errors.Is(err, ErrInvalidCredentials) {
-		p.throttle.failed(username, now)
 		p.log.Info().Str("username", username).Str("client", clientID).Msg("oidc: sign-in failed")
 		p.showLogin(w, r, http.StatusUnauthorized, req, c, next, username, "Wrong user name or password.")
 		return
