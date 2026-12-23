@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -347,21 +348,31 @@ func (l LDAPOpsHelper) Search(ctx context.Context, h LDAPOpsHandler, bindDN stri
 	return ldap.ServerSearchResult{Entries: entries, Referrals: []string{}, Controls: []ldap.Control{}, ResultCode: ldap.LDAPResultSuccess}, nil
 }
 
+// errBackendListing fails a search when the backend can't list its users or groups:
+// answering with fewer entries would tell clients that users don't exist.
+var errBackendListing = errors.New("search error: the backend could not list the directory")
+
 // searchTree finds the entries of the directory tree for a search below our BaseDN.
 func (l LDAPOpsHelper) searchTree(ctx context.Context, h LDAPOpsHandler, baseDN string, searchBaseDN string, searchReq ldap.SearchRequest) ([]*ldap.Entry, ldap.LDAPResultCode, error) {
 	switch entries, ldapcode := l.searchMaybeTopLevelNodes(ctx, h, baseDN, searchBaseDN, searchReq); ldapcode {
 	case ldap.LDAPResultSuccess:
 		return entries, ldapcode, nil
+	case ldap.LDAPResultOperationsError:
+		return nil, ldapcode, errBackendListing
 	}
 
 	switch entries, ldapcode := l.searchMaybeTopLevelGroupsNode(ctx, h, baseDN, searchBaseDN, searchReq); ldapcode {
 	case ldap.LDAPResultSuccess:
 		return entries, ldapcode, nil
+	case ldap.LDAPResultOperationsError:
+		return nil, ldapcode, errBackendListing
 	}
 
 	switch entries, ldapcode := l.searchMaybeTopLevelUsersNode(ctx, h, baseDN, searchBaseDN, searchReq); ldapcode {
 	case ldap.LDAPResultSuccess:
 		return entries, ldapcode, nil
+	case ldap.LDAPResultOperationsError:
+		return nil, ldapcode, errBackendListing
 	}
 
 	filterEntity, err := ldap.GetFilterObjectClass(searchReq.Filter)
@@ -372,6 +383,8 @@ func (l LDAPOpsHelper) searchTree(ctx context.Context, h LDAPOpsHandler, baseDN 
 	switch entries, ldapcode := l.searchMaybePosixGroups(ctx, h, baseDN, searchBaseDN, searchReq, filterEntity); ldapcode {
 	case ldap.LDAPResultSuccess:
 		return entries, ldapcode, nil
+	case ldap.LDAPResultOperationsError:
+		return nil, ldapcode, errBackendListing
 	}
 
 	switch entries, ldapcode := l.searchMaybePosixAccounts(ctx, h, baseDN, searchBaseDN, searchReq, filterEntity); ldapcode {
@@ -379,6 +392,8 @@ func (l LDAPOpsHelper) searchTree(ctx context.Context, h LDAPOpsHandler, baseDN 
 		stats.Frontend.Add("search_successes", 1)
 		h.GetLog().Info().Str("filter", searchReq.Filter).Msg("AP: Search OK")
 		return entries, ldapcode, nil
+	case ldap.LDAPResultOperationsError:
+		return nil, ldapcode, errBackendListing
 	}
 
 	// So, this should be an ERROR condition! Right..?
