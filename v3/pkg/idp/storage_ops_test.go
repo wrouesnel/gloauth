@@ -317,6 +317,10 @@ func TestIntrospection(t *testing.T) {
 	if status := h.userinfoStatus(tokens.AccessToken); status == http.StatusOK {
 		t.Fatal("a blocked app's token gets userinfo")
 	}
+	// A blocked application can't authenticate to introspect either.
+	if status, _ := h.introspect(testApp, tokens.AccessToken); status == http.StatusOK {
+		t.Fatal("a blocked app could introspect")
+	}
 }
 
 // revokeAs revokes a token as an application, returning the status.

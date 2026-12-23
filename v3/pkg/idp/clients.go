@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -130,22 +131,15 @@ func (c *client) redirectAllowed(uri string) bool {
 	return false
 }
 
-// validPort reports whether a URL has no port, or a port from 1 to 65535.
+// validPort reports whether a URL has no port, or a port from 1 to 65535. url.Parse
+// has already refused one that isn't digits.
 func validPort(u *url.URL) bool {
 	port := u.Port()
 	if port == "" {
 		return !strings.HasSuffix(u.Host, ":")
 	}
-	n := 0
-	for _, r := range port {
-		if r < '0' || r > '9' { // coverage:ignore: url.URL.Port only returns digits, so this only guards against that changing
-			return false
-		}
-		if n = n*10 + int(r-'0'); n > 65535 {
-			return false
-		}
-	}
-	return n > 0
+	n, err := strconv.Atoi(port)
+	return err == nil && n >= 1 && n <= 65535
 }
 
 // trustedHost reports whether host is a valid DNS name under one of the domains.
