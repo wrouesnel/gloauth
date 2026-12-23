@@ -224,6 +224,11 @@ var productName = func() string {
 
 // Source files.
 var goSrc []string
+
+// binSrc are the binaries' inputs: goSrc, the module's go.mod and go.sum, and the
+// source of each module go.mod replaces by a local directory, as in
+// golang-template, so a dependency bump builds them again.
+var binSrc []string
 var goDirs []string
 
 // Due to go:generate and asset embedding interaction, this is now an on demand function
@@ -471,7 +476,8 @@ func init() {
 				return nil
 			}
 
-			if !strings.HasSuffix(path, ".go") {
+			// What a package embeds is in the binaries too (packageFiles).
+			if strings.HasSuffix(path, ".md") {
 				return nil
 			}
 
@@ -481,11 +487,16 @@ func init() {
 		if err != nil {
 			panic(err)
 		}
-		return *results
+		return packageFiles(*results)
 	}()
+	binSrc = append(append([]string{}, goSrc...), localModuleSrc()...)
 	goDirs = func() []string {
 		resultMap := make(map[string]struct{})
 		for _, path := range goSrc {
+			// A package's embedded files are in goSrc too: its Go files say it.
+			if !strings.HasSuffix(path, ".go") {
+				continue
+			}
 			absDir, err := filepath.Abs(filepath.Dir(path))
 			if err != nil {
 				panic(err)
@@ -581,15 +592,26 @@ func Tools() (err error) {
 			binName := toolImport[0]
 			localToolImport := toolImport[1]
 
+			// The import each tool was built from is recorded, so a new version
+			// pinned here builds it again, as in golang-template.
+			stamp := path.Join(toolsBinDir, "."+binName+".import")
 			if binName != "" {
 				if _, err := os.Stat(path.Join(toolsBinDir, binName)); err == nil {
-					// Skip named binary which we already have
-					continue
+					if built, err := os.ReadFile(stamp); err == nil && string(built) == localToolImport {
+						// Skip named binary which we already have, at this version
+						continue
+					}
 				}
 			}
 
 			f := func() error {
-				return sh.Run("go", "install", "-v", localToolImport)
+				if err := sh.Run("go", "install", "-v", localToolImport); err != nil {
+					return err
+				}
+				if binName != "" {
+					return os.WriteFile(stamp, []byte(localToolImport), 0o644)
+				}
+				return nil
 			}
 			toolTargets = append(toolTargets, f)
 		}
@@ -883,8 +905,18 @@ func makeBuilder(cmd string, pkg string, platform Platform) func() error {
 			return errors.Wrapf(err, "error making directory: cmd: %s", cmd)
 		}
 
+		ldflags := fmt.Sprintf("-buildid='' -X %s=%s", versionSymbol(), version)
+		if cgoEnabled == "0" {
+			ldflags += " -extldflags '-static'"
+		}
+		// The link flags (the version) are recorded beside the binaries, so a change
+		// of them alone builds them again: a commit changes the version but no source.
+		stamp, err := ldflagsStamp(platform.PlatformDir(), ldflags)
+		if err != nil {
+			return errors.Wrapf(err, "error recording the link flags: cmd: %s", cmd)
+		}
 		Log("Checking for changes:", platform.PlatformBin(cmd))
-		if changed, err := target.Path(platform.PlatformBin(cmd), goSrc...); !changed {
+		if changed, err := target.Path(platform.PlatformBin(cmd), append([]string{stamp}, binSrc...)...); !changed {
 			if err != nil {
 				if !os.IsNotExist(err) {
 					return errors.Wrapf(err, "error while checking for changes: cmd: %s", cmd)
@@ -892,11 +924,6 @@ func makeBuilder(cmd string, pkg string, platform Platform) func() error {
 			} else {
 				return nil
 			}
-		}
-
-		ldflags := fmt.Sprintf("-buildid='' -X %s=%s", versionSymbol(), version)
-		if cgoEnabled == "0" {
-			ldflags += " -extldflags '-static'"
 		}
 
 		fmt.Println("Building", platform.PlatformBin(cmd))
@@ -1180,4 +1207,99 @@ func Autogen() error {
 	}
 
 	return nil
+}
+
+// ldflagsStamp records a binary's link flags in dir, changing the file only when
+// they change, and returns its path.
+func ldflagsStamp(dir, flags string) (string, error) {
+	path := filepath.Join(dir, ".ldflags")
+	if have, err := os.ReadFile(path); err == nil && string(have) == flags {
+		return path, nil
+	}
+	return path, os.WriteFile(path, []byte(flags), 0o644)
+}
+
+// packageFiles are the Go files and templates of files, and the other files under
+// their packages' directories, which they may embed (go:embed), as the OIDC
+// provider embeds ui/templates.
+func packageFiles(files []string) []string {
+	pkgDirs := map[string]bool{}
+	for _, f := range files {
+		if strings.HasSuffix(f, ".go") {
+			pkgDirs[filepath.Dir(f)] = true
+		}
+	}
+	underPackage := func(f string) bool {
+		for dir := filepath.Dir(f); ; dir = filepath.Dir(dir) {
+			if pkgDirs[dir] {
+				return true
+			}
+			if parent := filepath.Dir(dir); parent == dir {
+				return false
+			}
+		}
+	}
+	return lo.Filter(files, func(f string, _ int) bool {
+		return strings.HasSuffix(f, ".go") || strings.HasSuffix(f, ".tmpl") || underPackage(f)
+	})
+}
+
+// localModuleSrc are the module's go.mod and go.sum, and the source files
+// (packageFiles) of the modules go.mod replaces by local directories.
+func localModuleSrc() []string {
+	var files []string
+	gomod := filepath.Join(moduleDir, "go.mod")
+	for _, p := range []string{gomod, filepath.Join(moduleDir, "go.sum")} {
+		if fileExists(p) {
+			files = append(files, p)
+		}
+	}
+	data, err := os.ReadFile(gomod)
+	if err != nil {
+		return files
+	}
+	mod, err := modfile.Parse(gomod, data, nil)
+	if err != nil {
+		panic(err)
+	}
+	for _, r := range mod.Replace {
+		if r.New.Version != "" {
+			continue
+		}
+		root := r.New.Path
+		if !filepath.IsAbs(root) {
+			root = filepath.Join(moduleDir, root)
+		}
+		var found []string
+		_ = filepath.Walk(root, func(path string, info os.FileInfo, _ error) error {
+			if info == nil {
+				return nil
+			}
+			name := info.Name()
+			if info.IsDir() {
+				switch {
+				case path == root:
+					return nil
+				case name == ".git" || name == "bin" || name == "release" || name == "vendor" ||
+					name == "node_modules" || name == "testdata" || strings.HasPrefix(name, "."):
+					return filepath.SkipDir
+				case fileExists(filepath.Join(path, "go.mod")):
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			if info.Mode().IsRegular() && !strings.HasSuffix(name, ".md") && !strings.HasSuffix(name, "_test.go") {
+				found = append(found, path)
+			}
+			return nil
+		})
+		files = append(files, packageFiles(found)...)
+		files = append(files, filepath.Join(root, "go.mod"))
+	}
+	return files
+}
+
+func fileExists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
 }
