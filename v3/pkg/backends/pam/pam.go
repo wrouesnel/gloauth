@@ -5,6 +5,7 @@ package pam
 import (
 	"errors"
 	"os"
+	"path/filepath"
 
 	"github.com/msteinert/pam"
 
@@ -16,6 +17,13 @@ import (
 func init() {
 	backends.Register("pam", NewPamHandler)
 }
+
+// pamDir is where PAM's service files are, and pamStart starts a PAM
+// transaction. Tests replace them to use services of their own.
+var (
+	pamDir   = "/etc/pam.d"
+	pamStart = pam.StartFunc
+)
 
 // NewPamHandler creates a new instance of the pam backend.
 func NewPamHandler(opts ...handler.Option) handler.Handler {
@@ -33,15 +41,7 @@ func authenticatePAM(userName, _ string, password string) error {
 	if password == "" {
 		return errors.New("empty password")
 	}
-	t, err := pam.StartFunc(pamService(), userName, func(s pam.Style, msg string) (string, error) {
-		switch s {
-		case pam.PromptEchoOff:
-			return password, nil
-		case pam.PromptEchoOn, pam.ErrorMsg, pam.TextInfo:
-			return "", nil
-		}
-		return "", errors.New("unrecognized PAM message style")
-	})
+	t, err := pamStart(pamService(), userName, conversation(password))
 	if err != nil {
 		return err
 	}
@@ -51,10 +51,23 @@ func authenticatePAM(userName, _ string, password string) error {
 	return t.AcctMgmt(0)
 }
 
+// conversation answers PAM's password prompts with the password.
+func conversation(password string) func(pam.Style, string) (string, error) {
+	return func(s pam.Style, msg string) (string, error) {
+		switch s {
+		case pam.PromptEchoOff:
+			return password, nil
+		case pam.PromptEchoOn, pam.ErrorMsg, pam.TextInfo:
+			return "", nil
+		}
+		return "", errors.New("unrecognized PAM message style")
+	}
+}
+
 // pamService is the PAM service passwords are checked with.
 func pamService() string {
-	if _, err := os.Stat("/etc/pam.d/gloauth"); err != nil {
-		if _, err := os.Stat("/etc/pam.d/glauth"); err == nil {
+	if _, err := os.Stat(filepath.Join(pamDir, "gloauth")); err != nil {
+		if _, err := os.Stat(filepath.Join(pamDir, "glauth")); err == nil {
 			return "glauth"
 		}
 	}
