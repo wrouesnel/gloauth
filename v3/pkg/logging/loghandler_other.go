@@ -21,6 +21,9 @@ import (
 
 var (
 	ldapliblogmatcher = regexp.MustCompile(`^\d{4}\/\d{1,2}\/\d{1,2} \d{1,2}\:\d{1,2}\:\d{1,2} `)
+
+	// newSyslog opens the system log; tests replace it.
+	newSyslog = syslog.New
 )
 
 func InitLogging(reqdebug bool, reqsyslog bool, reqstructlog bool) zerolog.Logger {
@@ -43,7 +46,7 @@ func InitLogging(reqdebug bool, reqsyslog bool, reqstructlog bool) zerolog.Logge
 
 	var logr zerolog.Logger
 	if reqsyslog {
-		s, err := syslog.New(syslog.LOG_INFO, "gloauth")
+		s, err := newSyslog(syslog.LOG_INFO, "gloauth")
 		if err == nil {
 			logr = zerolog.New(zerolog.SyslogLevelWriter(s)).Level(level).With().Timestamp().Logger()
 		} else {
