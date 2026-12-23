@@ -719,7 +719,9 @@ func (s *storage) GetRefreshTokenInfo(_ context.Context, clientID, token string)
 	return rt.user.Username, rt.key, nil
 }
 
-// RevokeToken revokes an access token, by ID, or a refresh token, by its value.
+// RevokeToken revokes an access token, by ID, or a refresh token, by its value or by
+// the key GetRefreshTokenInfo gave for it. Revoking a refresh token ends its sign-in,
+// even one just replaced, still usable for a lost reply.
 func (s *storage) RevokeToken(_ context.Context, tokenOrID, _, clientID string) *oidc.Error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -731,15 +733,20 @@ func (s *storage) RevokeToken(_ context.Context, tokenOrID, _, clientID string) 
 		s.db.del(tableAccessTokens, tokenOrID)
 		return nil
 	}
-	if t, ok := s.refreshTokens[secretKey(tokenOrID)]; ok {
-		if t.clientID != clientID {
-			return oidc.ErrInvalidClient().WithDescription("token was not issued to this client")
-		}
-		delete(s.refreshTokens, t.key)
-		delete(s.accessTokens, t.accessID)
-		s.db.del(tableRefreshTokens, t.key)
-		s.db.del(tableAccessTokens, t.accessID)
+	t, ok := s.refreshTokens[tokenOrID]
+	if !ok {
+		t = s.liveRefreshToken(tokenOrID, time.Now())
 	}
+	if t == nil {
+		return nil
+	}
+	if t.clientID != clientID {
+		return oidc.ErrInvalidClient().WithDescription("token was not issued to this client")
+	}
+	delete(s.refreshTokens, t.key)
+	delete(s.accessTokens, t.accessID)
+	s.db.del(tableRefreshTokens, t.key)
+	s.db.del(tableAccessTokens, t.accessID)
 	return nil
 }
 
