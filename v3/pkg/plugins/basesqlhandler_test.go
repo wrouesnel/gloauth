@@ -3,6 +3,7 @@ package plugins_test
 import (
 	"database/sql"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/rs/zerolog"
@@ -68,5 +69,28 @@ func TestFindUserWithoutCapabilitiesTable(t *testing.T) {
 	found, user, err := f.h.FindUser(t.Context(), "alice", false)
 	if err != nil || !found || user.Name != "alice" || len(user.Capabilities) != 0 {
 		t.Fatalf("FindUser: %v %+v %v", found, user, err)
+	}
+}
+
+// A malformed entry in a user's other groups doesn't make them a member of the
+// group with GID 0, or of no group, and doesn't hide the entries after it.
+func TestMalformedOtherGroups(t *testing.T) {
+	f := newFixture(t, config.Behaviors{},
+		`INSERT INTO ldapgroups (name, gidnumber) VALUES ('people', 5501), ('wheel', 0), ('admins', 5503)`,
+		`INSERT INTO users (name, uidnumber, primarygroup, othergroups) VALUES ('alice', 5001, 5501, 'oops,5503')`)
+
+	groups, err := f.h.FindPosixGroups(t.Context(), "ou=groups")
+	if err != nil {
+		t.Fatal(err)
+	}
+	members := map[string][]string{}
+	for _, g := range groups {
+		members[g.GetAttributeValue("ou")] = g.GetAttributeValues("uniqueMember")
+	}
+	if len(members["wheel"]) != 0 {
+		t.Errorf("wheel has members %v", members["wheel"])
+	}
+	if want := []string{"cn=alice,ou=people,ou=users,dc=example,dc=com"}; !slices.Equal(members["admins"], want) {
+		t.Errorf("admins has members %v, want %v", members["admins"], want)
 	}
 }
