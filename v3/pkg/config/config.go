@@ -152,7 +152,21 @@ type (
 		// (&(objectClass=user)(sAMAccountName={username})) for Active Directory; by
 		// default (&(objectClass=posixAccount)(<NameAttribute>={username})).
 		UserFilter string
-		StateDir   string // where signing keys are kept; keys are regenerated on every start if empty
+		// LookupBindDN and LookupPassword, or LookupPasswordFile, are an account that
+		// can search for users. When an application refreshes its tokens, the provider
+		// looks the user up again with it, so tokens carry the user's current groups and
+		// stop working once the account is deleted or disabled. Without one, refreshed
+		// tokens keep what was true at sign-in, and end with the browser's session.
+		LookupBindDN       string
+		LookupPassword     string
+		LookupPasswordFile string
+		// OfflineIdle is how long an application's offline_access sign-in lasts without
+		// being refreshed (default 720h, 30 days), and OfflineLifetime how long it lasts
+		// at most (default 0, no limit). These sign-ins outlast the browser's session,
+		// but only when there is a lookup account to check the user with.
+		OfflineIdle     time.Duration
+		OfflineLifetime time.Duration
+		StateDir        string // where signing keys are kept; keys are regenerated on every start if empty
 		// ClientSecrets says how secrets from applications that aren't listed in Clients are
 		// checked: "ignore" (the default) accepts any secret, "derived" requires the
 		// secret printed by "gloauth --oidc-secret <client-id>".

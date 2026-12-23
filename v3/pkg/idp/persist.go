@@ -142,9 +142,11 @@ type accessTokenRecord struct {
 	Audience   []string  `json:"audience"`
 	Scopes     []string  `json:"scopes"`
 	Expires    time.Time `json:"expires"`
+	Offline    bool      `json:"offline,omitempty"`
 }
 
 type refreshTokenRecord struct {
+	Handle     string    `json:"handle,omitempty"`
 	SessionKey string    `json:"session"`
 	ClientID   string    `json:"client"`
 	User       Identity  `json:"user"`
@@ -153,7 +155,9 @@ type refreshTokenRecord struct {
 	AMR        []string  `json:"amr"`
 	AuthTime   time.Time `json:"authTime"`
 	Expires    time.Time `json:"expires"`
+	LastUsed   time.Time `json:"lastUsed,omitzero"`
 	AccessID   string    `json:"accessToken"`
+	Offline    bool      `json:"offline,omitempty"`
 }
 
 type appRecord struct {
@@ -177,24 +181,30 @@ func (r *sessionRecord) session(key string) *session {
 
 func (t *accessToken) record() accessTokenRecord {
 	return accessTokenRecord{SessionKey: t.sessionKey, ClientID: t.clientID, User: *t.user,
-		Audience: t.audience, Scopes: t.scopes, Expires: t.expires}
+		Audience: t.audience, Scopes: t.scopes, Expires: t.expires, Offline: t.offline}
 }
 
 func (r *accessTokenRecord) token(id string) *accessToken {
 	user := r.User
 	return &accessToken{id: id, sessionKey: r.SessionKey, clientID: r.ClientID, user: &user,
-		audience: r.Audience, scopes: r.Scopes, expires: r.Expires}
+		audience: r.Audience, scopes: r.Scopes, expires: r.Expires, offline: r.Offline}
 }
 
 func (t *refreshToken) record() refreshTokenRecord {
-	return refreshTokenRecord{SessionKey: t.sessionKey, ClientID: t.clientID, User: *t.user, Audience: t.audience,
-		Scopes: t.scopes, AMR: t.amr, AuthTime: t.authTime, Expires: t.expires, AccessID: t.accessID}
+	return refreshTokenRecord{Handle: t.handle, SessionKey: t.sessionKey, ClientID: t.clientID, User: *t.user,
+		Audience: t.audience, Scopes: t.scopes, AMR: t.amr, AuthTime: t.authTime, Expires: t.expires,
+		LastUsed: t.lastUsed, AccessID: t.accessID, Offline: t.offline}
 }
 
 func (r *refreshTokenRecord) token(key string) *refreshToken {
 	user := r.User
-	return &refreshToken{key: key, sessionKey: r.SessionKey, clientID: r.ClientID, user: &user, audience: r.Audience,
-		scopes: r.Scopes, amr: r.AMR, authTime: r.AuthTime, expires: r.Expires, accessID: r.AccessID}
+	handle := r.Handle
+	if handle == "" { // saved before sign-ins had handles
+		handle = randomID()[:16]
+	}
+	return &refreshToken{key: key, handle: handle, sessionKey: r.SessionKey, clientID: r.ClientID, user: &user,
+		audience: r.Audience, scopes: r.Scopes, amr: r.AMR, authTime: r.AuthTime, expires: r.Expires,
+		lastUsed: r.LastUsed, accessID: r.AccessID, offline: r.Offline}
 }
 
 // restore loads the saved state into memory.

@@ -29,26 +29,30 @@ import (
 const (
 	defaultSessionLifetime  = 12 * time.Hour
 	defaultAdminReauthAfter = 15 * time.Minute
+	defaultOfflineIdle      = 30 * 24 * time.Hour
 )
 
 // Provider is an OpenID Connect provider, served as an http.Handler.
 type Provider struct {
-	cfg        config.OIDC
-	log        zerolog.Logger
-	auth       Authenticator
-	keys       *keys
-	store      *storage
-	op         *op.Provider
-	issuer     *url.URL
-	basePath   string
-	settings   atomic.Pointer[settings]
-	adminPath  string
-	adminFresh time.Duration // how recent an admin's password must be; 0 accepts any
-	adminMu    sync.Mutex
-	adminMtime time.Time
-	ui         *ui
-	throttle   *throttle
-	handler    http.Handler
+	cfg         config.OIDC
+	log         zerolog.Logger
+	auth        Authenticator
+	looker      UserLooker    // looks users up when tokens are refreshed; nil if it can't
+	offlineIdle time.Duration // how long an offline sign-in lasts unused
+	offlineMax  time.Duration // how long an offline sign-in lasts at most; 0 for no limit
+	keys        *keys
+	store       *storage
+	op          *op.Provider
+	issuer      *url.URL
+	basePath    string
+	settings    atomic.Pointer[settings]
+	adminPath   string
+	adminFresh  time.Duration // how recent an admin's password must be; 0 accepts any
+	adminMu     sync.Mutex
+	adminMtime  time.Time
+	ui          *ui
+	throttle    *throttle
+	handler     http.Handler
 }
 
 // Issuer returns the issuer URL for cfg: Issuer if set, otherwise https://auth.<Domain>.
@@ -99,6 +103,16 @@ func New(cfg config.OIDC, auth Authenticator, log zerolog.Logger) (*Provider, er
 		if p.adminFresh, err = time.ParseDuration(cfg.AdminReauthAfter); err != nil || p.adminFresh <= 0 {
 			return nil, fmt.Errorf("oidc: adminReauthAfter %q is not a duration such as 15m, or never", cfg.AdminReauthAfter)
 		}
+	}
+	if l, ok := auth.(UserLooker); ok && l.CanLookUp() {
+		p.looker = l
+	}
+	p.offlineIdle, p.offlineMax = cfg.OfflineIdle, cfg.OfflineLifetime
+	if p.offlineIdle == 0 {
+		p.offlineIdle = defaultOfflineIdle
+	}
+	if p.offlineIdle < 0 || p.offlineMax < 0 {
+		return nil, errors.New("oidc: offlineIdle and offlineLifetime can't be negative")
 	}
 	if len(cfg.AdminGroups) > 0 && p.adminPath == "" {
 		return nil, errors.New("oidc: adminGroups needs stateDir or adminFile, to save what admins change")

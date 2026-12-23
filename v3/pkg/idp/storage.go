@@ -18,8 +18,11 @@ const (
 	authRequestLifetime = 10 * time.Minute
 	accessTokenLifetime = time.Hour
 	recentAppsLifetime  = 90 * 24 * time.Hour
-	groupsScope         = "groups"
-	groupsClaim         = "groups"
+	// refreshGrace is how long a refresh token still works after it has been used,
+	// for an application that never got the reply with its successor.
+	refreshGrace = 30 * time.Second
+	groupsScope  = "groups"
+	groupsClaim  = "groups"
 )
 
 var (
@@ -39,6 +42,7 @@ type storage struct {
 	codes         map[string]string // code -> auth request ID
 	accessTokens  map[string]*accessToken
 	refreshTokens map[string]*refreshToken // by secretKey of the token
+	retired       map[string]retiredToken  // used refresh tokens, by secretKey, during refreshGrace
 	sessions      map[string]*session      // by secretKey of the cookie
 	apps          map[string]time.Time     // client ID -> last sign-in, for the admin page
 }
@@ -51,6 +55,7 @@ func newStorage(p *Provider, db *stateDB) *storage {
 		codes:         map[string]string{},
 		accessTokens:  map[string]*accessToken{},
 		refreshTokens: map[string]*refreshToken{},
+		retired:       map[string]retiredToken{},
 		sessions:      map[string]*session{},
 		apps:          map[string]time.Time{},
 	}
@@ -78,6 +83,11 @@ func (s *storage) expire(now time.Time) {
 	for id, t := range s.refreshTokens {
 		if now.After(t.expires) {
 			delete(s.refreshTokens, id)
+		}
+	}
+	for key, r := range s.retired {
+		if now.After(r.until) {
+			delete(s.retired, key)
 		}
 	}
 	for id, sess := range s.sessions {
@@ -156,10 +166,19 @@ type accessToken struct {
 	audience   []string
 	scopes     []string
 	expires    time.Time
+	offline    bool // issued to an offline sign-in, so outlasts the session
 }
 
+// refreshToken is an application's sign-in, which it keeps up by refreshing its
+// tokens. Each refresh replaces the token with a new one, keeping the handle.
+//
+// An offline sign-in, made with the offline_access scope when the provider can look
+// users up, outlasts the browser's session: it lasts until it goes unused for
+// offlineIdle, or reaches offlineMax, or the user is looked up and found gone.
+// Other sign-ins end with the session.
 type refreshToken struct {
 	key        string // secretKey of the token, which only the application has
+	handle     string // names the sign-in on the admin page, and across refreshes
 	sessionKey string
 	clientID   string
 	user       *Identity
@@ -168,7 +187,16 @@ type refreshToken struct {
 	amr        []string
 	authTime   time.Time
 	expires    time.Time
+	lastUsed   time.Time
 	accessID   string
+	offline    bool
+}
+
+// retiredToken is a refresh token that has been used, which still works during
+// refreshGrace, standing for its sign-in's current token.
+type retiredToken struct {
+	handle string
+	until  time.Time
 }
 
 func (t *refreshToken) GetAMR() []string                 { return t.amr }
@@ -248,7 +276,8 @@ func (s *storage) session(cookie string, now time.Time) *session {
 	return sess
 }
 
-// endSessions ends the sessions match selects, and the tokens issued through them.
+// endSessions ends the sessions match selects, and the tokens issued through them,
+// apart from offline sign-ins.
 func (s *storage) endSessions(match func(*session) bool) int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -260,8 +289,96 @@ func (s *storage) endSessions(match func(*session) bool) int {
 			s.db.del(tableSessions, key)
 		}
 	}
-	s.dropTokens(func(t tokenOwner) bool { return ended[t.sessionKey] })
+	s.dropTokens(func(t tokenOwner) bool { return !t.offline && ended[t.sessionKey] })
 	return len(ended)
+}
+
+// endUser ends a user's sessions and every token issued to them, offline sign-ins
+// included. It returns how many sessions and offline sign-ins ended.
+func (s *storage) endUser(username string) (sessions, offline int) {
+	sessions = s.endSessions(func(sess *session) bool { return sess.user.Username == username })
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, t := range s.refreshTokens {
+		if t.offline && t.user.Username == username {
+			offline++
+		}
+	}
+	s.dropTokens(func(t tokenOwner) bool { return t.username == username })
+	return sessions, offline
+}
+
+// endSignIn ends an application's sign-in, named by its handle. It returns
+// whether there was one.
+func (s *storage) endSignIn(handle string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for key, t := range s.refreshTokens {
+		if t.handle == handle {
+			delete(s.refreshTokens, key)
+			delete(s.accessTokens, t.accessID)
+			s.db.del(tableRefreshTokens, key)
+			s.db.del(tableAccessTokens, t.accessID)
+			return true
+		}
+	}
+	return false
+}
+
+// offlineInfo is a copy of an offline sign-in for the admin page.
+type offlineInfo struct {
+	Handle   string
+	User     Identity
+	ClientID string
+	AuthTime time.Time
+	LastUsed time.Time
+	Expires  time.Time
+}
+
+// listOffline lists the offline sign-ins, most recently used first.
+func (s *storage) listOffline(now time.Time) []offlineInfo {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var list []offlineInfo
+	for _, t := range s.refreshTokens {
+		if t.offline && !now.After(t.expires) {
+			list = append(list, offlineInfo{Handle: t.handle, User: *t.user, ClientID: t.clientID,
+				AuthTime: t.authTime, LastUsed: t.lastUsed, Expires: t.expires})
+		}
+	}
+	slices.SortFunc(list, func(a, b offlineInfo) int { return b.LastUsed.Compare(a.LastUsed) })
+	return list
+}
+
+// offlineExpiry is when an offline sign-in used at now expires.
+func (s *storage) offlineExpiry(t *refreshToken, now time.Time) time.Time {
+	expires := now.Add(s.p.offlineIdle)
+	if s.p.offlineMax > 0 {
+		if limit := t.authTime.Add(s.p.offlineMax); limit.Before(expires) {
+			expires = limit
+		}
+	}
+	return expires
+}
+
+// liveRefreshToken returns the refresh token an application presents, or, for one
+// used within refreshGrace, its sign-in's current token. The caller holds s.mu.
+func (s *storage) liveRefreshToken(token string, now time.Time) *refreshToken {
+	key := secretKey(token)
+	if t, ok := s.refreshTokens[key]; ok {
+		if now.After(t.expires) {
+			return nil
+		}
+		return t
+	}
+	if r, ok := s.retired[key]; ok && !now.After(r.until) {
+		for _, t := range s.refreshTokens {
+			if t.handle == r.handle && !now.After(t.expires) {
+				return t
+			}
+		}
+	}
+	return nil
 }
 
 // endSession ends the session a cookie names.
@@ -275,18 +392,19 @@ type tokenOwner struct {
 	sessionKey string
 	clientID   string
 	username   string
+	offline    bool
 }
 
 // dropTokens deletes the tokens match selects. The caller holds s.mu.
 func (s *storage) dropTokens(match func(tokenOwner) bool) {
 	for id, t := range s.accessTokens {
-		if match(tokenOwner{t.sessionKey, t.clientID, t.user.Username}) {
+		if match(tokenOwner{t.sessionKey, t.clientID, t.user.Username, t.offline}) {
 			delete(s.accessTokens, id)
 			s.db.del(tableAccessTokens, id)
 		}
 	}
 	for key, t := range s.refreshTokens {
-		if match(tokenOwner{t.sessionKey, t.clientID, t.user.Username}) {
+		if match(tokenOwner{t.sessionKey, t.clientID, t.user.Username, t.offline}) {
 			delete(s.refreshTokens, key)
 			s.db.del(tableRefreshTokens, key)
 		}
@@ -427,8 +545,9 @@ func (s *storage) DeleteAuthRequest(_ context.Context, id string) error {
 }
 
 // newAccessToken records an access token. The caller holds s.mu.
-func (s *storage) newAccessToken(sessionKey, clientID string, user *Identity, audience, scopes []string) *accessToken {
+func (s *storage) newAccessToken(sessionKey, clientID string, user *Identity, audience, scopes []string, offline bool) *accessToken {
 	t := &accessToken{
+		offline:    offline,
 		id:         randomID(),
 		sessionKey: sessionKey,
 		clientID:   clientID,
@@ -464,15 +583,16 @@ func (s *storage) CreateAccessToken(_ context.Context, req op.TokenRequest) (str
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, ok := s.sessions[r.sessionKey]; !ok {
-		return "", time.Time{}, errNotFound
+		return "", time.Time{}, oidc.ErrInvalidGrant().WithDescription("the sign-in has ended")
 	}
-	t := s.newAccessToken(r.sessionKey, r.clientID, user, req.GetAudience(), req.GetScopes())
+	t := s.newAccessToken(r.sessionKey, r.clientID, user, req.GetAudience(), req.GetScopes(), false)
 	return t.id, t.expires, nil
 }
 
 // CreateAccessAndRefreshTokens issues tokens for a code exchange, or rotates a
-// refresh token. A refresh token never outlives the sign-in it came from.
-func (s *storage) CreateAccessAndRefreshTokens(_ context.Context, req op.TokenRequest, current string) (string, string, time.Time, error) {
+// refresh token. When the provider can look users up, a refresh checks the user
+// again first, and the new tokens carry who they are now.
+func (s *storage) CreateAccessAndRefreshTokens(ctx context.Context, req op.TokenRequest, current string) (string, string, time.Time, error) {
 	user, err := requestIdentity(req)
 	if err != nil {
 		return "", "", time.Time{}, err
@@ -482,6 +602,17 @@ func (s *storage) CreateAccessAndRefreshTokens(_ context.Context, req op.TokenRe
 	} else if err := s.p.checkBlocked(c.GetClientID()); err != nil {
 		return "", "", time.Time{}, err
 	}
+	if r, ok := req.(*refreshToken); ok {
+		// Looking the user up talks to the directory, so happens before taking s.mu.
+		fresh, err := s.p.recheck(ctx, r)
+		if err != nil {
+			return "", "", time.Time{}, err
+		}
+		if fresh != nil {
+			user = fresh
+		}
+	}
+	now := time.Now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -489,9 +620,10 @@ func (s *storage) CreateAccessAndRefreshTokens(_ context.Context, req op.TokenRe
 	switch r := req.(type) {
 	case *authRequest:
 		if _, ok := s.sessions[r.sessionKey]; !ok {
-			return "", "", time.Time{}, errNotFound
+			return "", "", time.Time{}, oidc.ErrInvalidGrant().WithDescription("the sign-in has ended")
 		}
 		rt = &refreshToken{
+			handle:     randomID()[:16],
 			sessionKey: r.sessionKey,
 			clientID:   r.clientID,
 			user:       user,
@@ -499,22 +631,33 @@ func (s *storage) CreateAccessAndRefreshTokens(_ context.Context, req op.TokenRe
 			scopes:     r.scopes,
 			amr:        r.GetAMR(),
 			authTime:   r.authTime,
-			expires:    r.authTime.Add(s.p.settings.Load().sessionLifetime),
+			lastUsed:   now,
+			offline:    s.p.looker != nil && slices.Contains(r.scopes, oidc.ScopeOfflineAccess),
+		}
+		if rt.offline {
+			rt.expires = s.offlineExpiry(rt, now)
+		} else {
+			rt.expires = r.authTime.Add(s.p.settings.Load().sessionLifetime)
 		}
 	case *refreshToken:
-		old, ok := s.refreshTokens[secretKey(current)]
-		if !ok || old != r {
-			return "", "", time.Time{}, errNotFound
+		if old := s.liveRefreshToken(current, now); old == nil || old != r {
+			// Used up, or ended while the user was being looked up.
+			return "", "", time.Time{}, oidc.ErrInvalidGrant()
 		}
-		delete(s.refreshTokens, old.key)
-		delete(s.accessTokens, old.accessID)
-		s.db.del(tableRefreshTokens, old.key)
-		s.db.del(tableAccessTokens, old.accessID)
+		delete(s.refreshTokens, r.key)
+		delete(s.accessTokens, r.accessID)
+		s.db.del(tableRefreshTokens, r.key)
+		s.db.del(tableAccessTokens, r.accessID)
+		s.retired[r.key] = retiredToken{handle: r.handle, until: now.Add(refreshGrace)}
 		rt = r
+		rt.user, rt.lastUsed = user, now
+		if rt.offline {
+			rt.expires = s.offlineExpiry(rt, now)
+		}
 	default:
 		return "", "", time.Time{}, errNoGrant
 	}
-	at := s.newAccessToken(rt.sessionKey, rt.clientID, user, rt.audience, rt.scopes)
+	at := s.newAccessToken(rt.sessionKey, rt.clientID, user, rt.audience, rt.scopes, rt.offline)
 	token := randomID()
 	rt.key = secretKey(token)
 	rt.accessID = at.id
@@ -526,8 +669,8 @@ func (s *storage) CreateAccessAndRefreshTokens(_ context.Context, req op.TokenRe
 func (s *storage) TokenRequestByRefreshToken(_ context.Context, token string) (op.RefreshTokenRequest, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	rt, ok := s.refreshTokens[secretKey(token)]
-	if !ok || time.Now().After(rt.expires) {
+	rt := s.liveRefreshToken(token, time.Now())
+	if rt == nil {
 		return nil, op.ErrInvalidRefreshToken
 	}
 	return rt, nil

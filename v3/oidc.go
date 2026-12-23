@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	"github.com/wrouesnel/gloauth/v3/pkg/config"
@@ -57,6 +58,17 @@ func oidcAuthenticator(c *config.Config) (*idp.LDAPAuthenticator, error) {
 		return nil, fmt.Errorf("oidc: set baseDN, since there is no backend to take it from")
 	}
 	a.TLSConfig = &tls.Config{InsecureSkipVerify: c.OIDC.LDAPInsecure} //nolint:gosec // opted into by config
+	a.LookupBindDN, a.LookupPassword = c.OIDC.LookupBindDN, c.OIDC.LookupPassword
+	if c.OIDC.LookupPasswordFile != "" {
+		password, err := os.ReadFile(c.OIDC.LookupPasswordFile)
+		if err != nil {
+			return nil, fmt.Errorf("oidc: lookupPasswordFile: %w", err)
+		}
+		a.LookupPassword = strings.TrimRight(string(password), "\r\n")
+	}
+	if a.LookupBindDN != "" && a.LookupPassword == "" {
+		return nil, fmt.Errorf("oidc: lookupBindDN needs lookupPassword or lookupPasswordFile")
+	}
 	if a.URL == "" {
 		switch {
 		case c.LDAP.Enabled:

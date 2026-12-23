@@ -25,7 +25,7 @@ func (h *harness) browser() *harness {
 	jar, _ := cookiejar.New(nil)
 	c := *h.c
 	c.Jar = jar
-	return &harness{t: h.t, p: h.p, srv: h.srv, c: &c}
+	return &harness{t: h.t, p: h.p, srv: h.srv, c: &c, auth: h.auth}
 }
 
 // signInTo signs in to an application and returns its tokens.

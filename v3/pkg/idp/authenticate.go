@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -27,9 +28,22 @@ type Identity struct {
 // ErrInvalidCredentials is returned for a wrong user name or password.
 var ErrInvalidCredentials = errors.New("invalid user name or password")
 
+// ErrAccountGone is returned by a UserLooker for a user who no longer exists or
+// whose account is disabled.
+var ErrAccountGone = errors.New("account doesn't exist or is disabled")
+
 // Authenticator checks a user's password and looks up who they are.
 type Authenticator interface {
 	Authenticate(ctx context.Context, username, password string) (*Identity, error)
+}
+
+// UserLooker is an Authenticator that can also look a user up without their
+// password, which the provider does when an application refreshes its tokens.
+type UserLooker interface {
+	// CanLookUp says whether lookups are set up.
+	CanLookUp() bool
+	// LookUp returns who the user is now, or ErrAccountGone.
+	LookUp(ctx context.Context, username string) (*Identity, error)
 }
 
 // usernamePattern limits user names to characters that need no escaping in a DN or
@@ -50,9 +64,17 @@ type LDAPAuthenticator struct {
 	// (&(objectClass=posixAccount)({nameAttribute}={username})). Active
 	// Directory's are (&(objectClass=user)(sAMAccountName={username})).
 	UserFilter string
-	TLSConfig  *tls.Config
-	Timeout    time.Duration
+	// LookupBindDN and LookupPassword are an account that can search for users, to
+	// look them up without their password. Lookups aren't possible without one.
+	LookupBindDN   string
+	LookupPassword string
+	TLSConfig      *tls.Config
+	Timeout        time.Duration
 }
+
+// userAttributes are read from a user's entry.
+var userAttributes = []string{"uid", "cn", "displayName", "givenName", "sn", "mail", "memberOf",
+	"accountStatus", "userAccountControl"}
 
 // bindDN is what username binds as.
 func (a *LDAPAuthenticator) bindDN(username string) string {
@@ -74,16 +96,11 @@ func (a *LDAPAuthenticator) Authenticate(ctx context.Context, username, password
 	if !usernamePattern.MatchString(username) || password == "" {
 		return nil, ErrInvalidCredentials
 	}
-	conn, err := a.dial()
+	conn, done, err := a.connect(ctx)
 	if err != nil {
 		return nil, err
 	}
-	defer conn.Close()
-	// The client has no request timeouts, so closing the connection ends a stalled exchange.
-	stop := context.AfterFunc(ctx, conn.Close)
-	defer stop()
-	timer := time.AfterFunc(a.timeout(), conn.Close)
-	defer timer.Stop()
+	defer done()
 
 	if err := conn.Bind(a.bindDN(username), password); err != nil {
 		var lerr *ldap.Error
@@ -93,18 +110,90 @@ func (a *LDAPAuthenticator) Authenticate(ctx context.Context, username, password
 		}
 		return nil, fmt.Errorf("binding to %s: %w", a.URL, err)
 	}
-
-	filter := a.userFilter(username)
-	res, err := conn.Search(ldap.NewSearchRequest(a.BaseDN, ldap.ScopeWholeSubtree, ldap.NeverDerefAliases,
-		2, 0, false, filter,
-		[]string{"uid", "cn", "displayName", "givenName", "sn", "mail", "memberOf"}, nil))
+	entries, err := a.findUser(conn, username)
 	if err != nil {
+		return nil, err
+	}
+	if len(entries) != 1 {
+		return nil, fmt.Errorf("reading %s's entry: found %d entries", username, len(entries))
+	}
+	return identityFromEntry(username, entries[0]), nil
+}
+
+// CanLookUp says whether there is a lookup account.
+func (a *LDAPAuthenticator) CanLookUp() bool {
+	return a.LookupBindDN != ""
+}
+
+// LookUp reads a user's entry as the lookup account. A user with no entry, or
+// whose entry says the account is disabled, is ErrAccountGone.
+func (a *LDAPAuthenticator) LookUp(ctx context.Context, username string) (*Identity, error) {
+	if !usernamePattern.MatchString(username) {
+		return nil, ErrAccountGone
+	}
+	conn, done, err := a.connect(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+	if err := conn.Bind(a.LookupBindDN, a.LookupPassword); err != nil {
+		return nil, fmt.Errorf("binding to %s as the lookup account: %w", a.URL, err)
+	}
+	entries, err := a.findUser(conn, username)
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case len(entries) == 0:
+		return nil, ErrAccountGone
+	case len(entries) > 1:
+		return nil, fmt.Errorf("reading %s's entry: found %d entries", username, len(entries))
+	case disabled(entries[0]):
+		return nil, ErrAccountGone
+	}
+	return identityFromEntry(username, entries[0]), nil
+}
+
+// connect dials the server. Calling done closes the connection.
+func (a *LDAPAuthenticator) connect(ctx context.Context) (conn *ldap.Conn, done func(), err error) {
+	conn, err = a.dial()
+	if err != nil {
+		return nil, nil, err
+	}
+	// The client has no request timeouts, so closing the connection ends a stalled exchange.
+	stop := context.AfterFunc(ctx, conn.Close)
+	timer := time.AfterFunc(a.timeout(), conn.Close)
+	return conn, func() {
+		timer.Stop()
+		stop()
+		conn.Close()
+	}, nil
+}
+
+// findUser searches for username's entry.
+func (a *LDAPAuthenticator) findUser(conn *ldap.Conn, username string) ([]*ldap.Entry, error) {
+	res, err := conn.Search(ldap.NewSearchRequest(a.BaseDN, ldap.ScopeWholeSubtree, ldap.NeverDerefAliases,
+		2, 0, false, a.userFilter(username), userAttributes, nil))
+	if err != nil {
+		var lerr *ldap.Error
+		if errors.As(err, &lerr) && lerr.ResultCode == ldap.LDAPResultNoSuchObject {
+			return nil, nil
+		}
 		return nil, fmt.Errorf("reading %s's entry: %w", username, err)
 	}
-	if len(res.Entries) != 1 {
-		return nil, fmt.Errorf("reading %s's entry: found %d entries", username, len(res.Entries))
+	return res.Entries, nil
+}
+
+// disabled says whether an entry is of a disabled account: gloauth's backends say
+// so with accountStatus, and Active Directory with a flag in userAccountControl.
+// Temporary lockouts, as after too many wrong passwords, don't count.
+func disabled(e *ldap.Entry) bool {
+	if strings.EqualFold(e.GetAttributeValue("accountStatus"), "inactive") {
+		return true
 	}
-	return identityFromEntry(username, res.Entries[0]), nil
+	const adAccountDisable = 0x2
+	uac, err := strconv.ParseInt(e.GetAttributeValue("userAccountControl"), 10, 64)
+	return err == nil && uac&adAccountDisable != 0
 }
 
 func (a *LDAPAuthenticator) dial() (*ldap.Conn, error) {

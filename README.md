@@ -45,7 +45,7 @@ Applications under the domain don't need registering. To connect one, give it:
 - **Issuer:** `https://auth.example.com`. The application finds every endpoint from there.
 - **Client ID:** the application's own host name, such as `grafana.example.com`. Tokens are only ever sent back to that host, over HTTPS, on any path or port.
 - **Client secret:** anything, unless `clientSecrets = "derived"` (see below).
-- **Scopes:** `openid profile email groups`. Add `offline_access` if the application wants refresh tokens.
+- **Scopes:** `openid profile email groups`. Add `offline_access` if the application wants refresh tokens (see [Long-lived sign-ins](#long-lived-sign-ins)).
 
 Tokens and userinfo carry `sub` and `preferred_username` (the user name), `name`, `given_name`, `family_name`, `email` (marked verified) and `groups`, which lists the user's group names. Most applications can map an admin role from `groups`.
 
@@ -60,6 +60,10 @@ Signing in to one application signs the browser in to all of them for `sessionLi
   # trustedDomains = ["lab.example.org"]
   # adminGroups = ["admins"]       # may manage the provider at https://auth.example.com/admin
   # clientSecrets = "derived"      # apps must use the secret from: gloauth -c <config> --oidc-secret <client-id>
+  # lookupBindDN = "cn=oidc-lookup,ou=svcaccts,dc=example,dc=com"  # checks users on refresh
+  # lookupPasswordFile = "/config/oidc-lookup-password"
+  # offlineIdle = "720h"           # offline_access sign-ins end after 30 days unused
+  # offlineLifetime = "0s"         # and at most this long after signing in (0: no limit)
   [oidc.branding]
     name = "Example"               # shown on the sign-in page
     # logo = "/config/logo.svg"
@@ -74,15 +78,38 @@ Signing in to one application signs the browser in to all of them for `sessionLi
   # redirectURIs = ["https://grafana.example.com/login/generic_oauth"]  # ** matches any path
 ```
 
-The provider binds to LDAP as the user who is signing in and reads their own entry, so it needs no service account. By default it uses the same process's LDAP listener. To run it separately, for example without access to `/etc/shadow`, give a second gloauth a config with only an `[oidc]` section, `[ldaps] enabled = false`, and `ldap = "ldap://ldap-host:3893"` and `baseDN` set. See `v3/sample-oidc.cfg`.
+The provider binds to LDAP as the user who is signing in and reads their own entry, so it needs no service account, except to check users when applications refresh their tokens (see below). By default it uses the same process's LDAP listener. To run it separately, for example without access to `/etc/shadow`, give a second gloauth a config with only an `[oidc]` section, `[ldaps] enabled = false`, and `ldap = "ldap://ldap-host:3893"` and `baseDN` set. See `v3/sample-oidc.cfg`.
 
 Against Active Directory, or a gloauth whose `ldap` backend forwards to it, users bind by their UPN, and their entries are found by `sAMAccountName`: set `bindFormat = "{username}@example.com"` and `userFilter = "(&(objectClass=user)(sAMAccountName={username}))"` in `[oidc]`. AD refuses the bind of a disabled or locked-out account, so the provider signs them in no more than AD would.
+
+#### Long-lived sign-ins
+
+An application that asks for `offline_access` gets a refresh token, which it uses to get new tokens without the user. Each refresh token works once: the reply carries the next one. If an application never gets that reply, it can use the same token again for 30 seconds.
+
+Give the provider a lookup account, an LDAP account that can search for users, to check the user again at each refresh:
+
+```toml
+[oidc]
+  lookupBindDN = "cn=oidc-lookup,ou=svcaccts,dc=example,dc=com"
+  lookupPasswordFile = "/config/oidc-lookup-password"   # or lookupPassword = "..."
+```
+
+On gloauth's own LDAP server, the account needs the `search` capability (`capabilities = [{action = "search", object = "*"}]`). With one:
+
+- Refreshed tokens and userinfo carry the user's current name, email and groups.
+- A user who has been deleted or disabled can't refresh: the application gets `invalid_grant`, and all of that user's sessions and sign-ins end. Disabled means `accountStatus: inactive`, as gloauth's backends publish it, or Active Directory's disabled flag in `userAccountControl`. A temporary lockout, as after too many wrong passwords, doesn't count.
+- A user no longer in an application's `groups` can't refresh for that application.
+- If the directory can't be reached, the refresh fails with `server_error`, and the refresh token keeps working, so an outage doesn't sign everyone out.
+- `offline_access` sign-ins outlast the browser's session. They last until unused for `offlineIdle` (30 days by default), and at most `offlineLifetime` after signing in (no limit by default). Signing out of the browser, or an admin ending that browser's session, leaves them. An admin ending all of a user's sessions ends them too, and admins can end each one from the admin page.
+
+Without a lookup account, refreshed tokens keep what was true at sign-in, and refresh tokens end with the browser's session.
 
 #### Administration
 
 With `adminGroups = ["admins"]` in `[oidc]`, members of those groups can manage the provider at `https://auth.<domain>/admin`. They can:
 
 - see who is signed in, from where, and to which applications, and end a session, or all of a user's sessions. This also revokes the tokens issued through them.
+- see applications' offline sign-ins, which outlast the browser's session when there is a lookup account, and end them.
 - block an application for an hour, a day, a week or until unblocked, with a reason shown to users. Blocking also revokes its tokens.
 - add applications: limit one to some groups, give it a secret (shown once, then stored hashed), or allow callback URLs outside its own host.
 - change the name on the sign-in page, the session lifetime and the extra trusted domains.

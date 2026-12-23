@@ -25,12 +25,13 @@ var templateFuncs = template.FuncMap{
 // notices are the messages the admin page can show after a change, by code, so that
 // a link can't put words of its own on the page.
 var notices = map[string]string{
-	"ended":     "The session has ended.",
-	"ended-all": "Those sessions have ended.",
-	"blocked":   "The application is blocked, and its tokens are revoked.",
-	"unblocked": "The application is unblocked.",
-	"saved":     "Saved.",
-	"deleted":   "The application is removed.",
+	"ended":         "The session has ended.",
+	"ended-all":     "Those sessions and offline sign-ins have ended.",
+	"ended-offline": "That offline sign-in has ended.",
+	"blocked":       "The application is blocked, and its tokens are revoked.",
+	"unblocked":     "The application is unblocked.",
+	"saved":         "Saved.",
+	"deleted":       "The application is removed.",
 }
 
 type adminView struct {
@@ -38,6 +39,8 @@ type adminView struct {
 	Notice   string
 	Error    string
 	Sessions []sessionInfo
+	Offline  []offlineInfo
+	Lookups  bool // whether offline sign-ins outlast sessions
 	Apps     []appRow
 	Settings settingsForm
 	App      appForm
@@ -74,6 +77,7 @@ func (p *Provider) adminRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /admin", p.admin(p.adminPage))
 	mux.HandleFunc("POST /admin/sessions/end", p.admin(p.adminEndSession))
 	mux.HandleFunc("POST /admin/sessions/end-user", p.admin(p.adminEndUser))
+	mux.HandleFunc("POST /admin/offline/end", p.admin(p.adminEndOffline))
 	mux.HandleFunc("POST /admin/apps/block", p.admin(p.adminBlock))
 	mux.HandleFunc("POST /admin/apps/unblock", p.admin(p.adminUnblock))
 	mux.HandleFunc("GET /admin/apps/edit", p.admin(p.adminEditApp))
@@ -144,6 +148,8 @@ func (p *Provider) renderAdmin(w http.ResponseWriter, r *http.Request, admin *se
 		Notice:   notice,
 		Error:    errMsg,
 		Sessions: p.store.listSessions(now),
+		Offline:  p.store.listOffline(now),
+		Lookups:  p.looker != nil,
 		Apps:     p.appRows(s, now),
 	}
 	if form != nil {
@@ -202,9 +208,17 @@ func (p *Provider) adminEndSession(w http.ResponseWriter, r *http.Request, admin
 
 func (p *Provider) adminEndUser(w http.ResponseWriter, r *http.Request, admin *session) {
 	username := r.PostForm.Get("username")
-	n := p.store.endSessions(func(s *session) bool { return s.user.Username == username })
-	p.log.Info().Str("admin", admin.user.Username).Str("username", username).Int("sessions", n).Msg("oidc admin: ended a user's sessions")
+	sessions, offline := p.store.endUser(username)
+	p.log.Info().Str("admin", admin.user.Username).Str("username", username).Int("sessions", sessions).Int("offline", offline).
+		Msg("oidc admin: ended a user's sessions and offline sign-ins")
 	p.adminDone(w, r, "ended-all")
+}
+
+func (p *Provider) adminEndOffline(w http.ResponseWriter, r *http.Request, admin *session) {
+	handle := r.PostForm.Get("signin")
+	ended := p.store.endSignIn(handle)
+	p.log.Info().Str("admin", admin.user.Username).Bool("ended", ended).Msg("oidc admin: ended an offline sign-in")
+	p.adminDone(w, r, "ended-offline")
 }
 
 // blockDurations are the choices for how long to block an application.

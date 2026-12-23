@@ -46,18 +46,25 @@ var users = fakeAuth{
 
 // harness drives a provider like a browser and an application would.
 type harness struct {
-	t   *testing.T
-	p   *Provider
-	srv *httptest.Server
-	c   *http.Client
+	t    *testing.T
+	p    *Provider
+	srv  *httptest.Server
+	c    *http.Client
+	auth Authenticator
 }
 
 func newHarness(t *testing.T, cfg config.OIDC) *harness {
 	t.Helper()
+	return newHarnessWith(t, cfg, users)
+}
+
+// newHarnessWith starts a provider that signs users in with auth.
+func newHarnessWith(t *testing.T, cfg config.OIDC, auth Authenticator) *harness {
+	t.Helper()
 	if cfg.Domain == "" {
 		cfg.Domain = "example.test"
 	}
-	p, err := New(cfg, users, zerolog.Nop())
+	p, err := New(cfg, auth, zerolog.Nop())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +75,7 @@ func newHarness(t *testing.T, cfg config.OIDC) *harness {
 	c := srv.Client()
 	c.Jar = jar
 	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	return &harness{t: t, p: p, srv: srv, c: c}
+	return &harness{t: t, p: p, srv: srv, c: c, auth: auth}
 }
 
 // url maps a URL on the issuer to the test server.
@@ -302,6 +309,8 @@ func TestSignInFlow(t *testing.T) {
 	if status != http.StatusOK || refreshed.AccessToken == "" || refreshed.RefreshToken == tokens.RefreshToken {
 		t.Fatalf("refresh: %d %+v", status, refreshed)
 	}
+	// An old one is refused once its grace period for lost replies is over.
+	h.endRefreshGrace()
 	if status, _ := h.token(refresh); status == http.StatusOK {
 		t.Fatal("an old refresh token was accepted")
 	}

@@ -41,6 +41,8 @@ func startLDAP(t *testing.T) string {
 			{Name: "alice", UIDNumber: 5001, PrimaryGroup: 5501, OtherGroups: []int{5502}, PassSHA256: pass,
 				GivenName: "Alice", SN: "Example", Mail: "alice@example.com"},
 			{Name: "carol", UIDNumber: 5003, PrimaryGroup: 5501, PassSHA256: pass, Disabled: true},
+			{Name: "searcher", UIDNumber: 5004, PrimaryGroup: 5501, PassSHA256: pass,
+				Capabilities: []config.Capability{{Action: "search", Object: "*"}}},
 		},
 		Groups: []config.Group{{Name: "users", GIDNumber: 5501}, {Name: "admins", GIDNumber: 5502}},
 	}

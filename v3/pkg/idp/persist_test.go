@@ -19,7 +19,7 @@ import (
 func (h *harness) restart() *harness {
 	h.t.Helper()
 	h.p.Close()
-	p, err := New(h.p.cfg, users, zerolog.Nop())
+	p, err := New(h.p.cfg, h.auth, zerolog.Nop())
 	if err != nil {
 		h.t.Fatal(err)
 	}
@@ -33,7 +33,7 @@ func (h *harness) restart() *harness {
 	c := srv.Client()
 	c.Jar = jar
 	c.CheckRedirect = h.c.CheckRedirect
-	return &harness{t: h.t, p: p, srv: srv, c: c}
+	return &harness{t: h.t, p: p, srv: srv, c: c, auth: h.auth}
 }
 
 func TestSessionsOutlastRestarts(t *testing.T) {

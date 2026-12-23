@@ -35,6 +35,38 @@
 </section>
 
 <section>
+<h2>Offline sign-ins</h2>
+{{if .Lookups}}
+<p class="muted">Applications that asked for offline access stay signed in after the browser's session ends, while they keep refreshing their tokens and the account stays active. "End all" for a user ends these too.</p>
+{{if .Offline}}
+<div class="table">
+<table>
+<thead><tr><th>User</th><th>Application</th><th>Signed in</th><th>Last used</th><th>Expires</th><th></th></tr></thead>
+<tbody>
+{{range .Offline}}
+<tr>
+<td><strong>{{.User.Username}}</strong>{{if .User.Groups}}<br><small>{{join .User.Groups ", "}}</small>{{end}}</td>
+<td>{{.ClientID}}</td>
+<td>{{when .AuthTime}}</td>
+<td>{{when .LastUsed}}</td>
+<td>{{when .Expires}}</td>
+<td class="actions">
+<form method="post" action="{{$.Base}}/admin/offline/end"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="signin" value="{{.Handle}}"><button class="small danger">End</button></form>
+</td>
+</tr>
+{{end}}
+</tbody>
+</table>
+</div>
+{{else}}
+<p class="muted">No application has an offline sign-in.</p>
+{{end}}
+{{else}}
+<p class="muted">Offline sign-ins end with the browser's session, because there is no lookup account (<code>lookupBindDN</code>) to check users with when applications refresh their tokens.</p>
+{{end}}
+</section>
+
+<section>
 <h2>Applications</h2>
 <p class="muted">Applications under a trusted domain sign in without being added. Add one here to limit it to some groups, require a secret, or allow callbacks outside its own host.</p>
 {{if .Apps}}
