@@ -44,4 +44,4 @@ archives and a container image. The version stamped into binaries is the tag, e.
 
 Keep names that deployments from before the rename depend on working: the
 `glauth_session` cookie, the `glauth-oidc` key derivation label, the `glauth` PAM
-service, metric names and config file names.
+service, the `glauth` syslog tag, metric names and config file names.

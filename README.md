@@ -26,7 +26,6 @@ gloauth is developed as its own software rather than to contribute back to GLAut
 gloauth 3.0.0 is the release that renamed this fork from glauth. What changed:
 
 - The binary is `gloauth`, the container image `ghcr.io/wrouesnel/gloauth` and its entrypoint `/bin/gloauth`. The Go module is `github.com/wrouesnel/gloauth/v3`.
-- Logs sent to syslog are tagged `gloauth`.
 - The `unix` and `pam` backends hide accounts below uid 1000, root among them, unless `minUIDNumber` is set; `minUIDNumber = -1` serves every account, as before.
 
 What still works as before, so a deployment only needs the new binary:
@@ -35,6 +34,7 @@ What still works as before, so a deployment only needs the new binary:
 - Browsers signed in to the OIDC provider stay signed in: the old `glauth_session` cookie is still read, and is replaced when the user next signs in.
 - OIDC signing keys and `derived` client secrets stay the same.
 - The `pam` backend uses the `gloauth` PAM service, or `glauth` when only that one is set up.
+- Logs sent to syslog are still tagged `glauth`, so log filters and fail2ban rules keep matching.
 - Prometheus metric names are unchanged.
 
 ### OpenID Connect

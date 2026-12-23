@@ -46,7 +46,8 @@ func InitLogging(reqdebug bool, reqsyslog bool, reqstructlog bool) zerolog.Logge
 
 	var logr zerolog.Logger
 	if reqsyslog {
-		s, err := newSyslog(syslog.LOG_INFO, "gloauth")
+		// The tag predates the rename: log filters and fail2ban rules match it.
+		s, err := newSyslog(syslog.LOG_INFO, "glauth")
 		if err == nil {
 			logr = zerolog.New(zerolog.SyslogLevelWriter(s)).Level(level).With().Timestamp().Logger()
 		} else {
