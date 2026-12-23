@@ -505,14 +505,14 @@ func validateConfig(cfg *config.Config) (*config.Config, error) {
 	}
 
 	// TODO: remove after deprecating UnixID on User and Group
-	for _, user := range cfg.Users {
-		if user.UnixID != 0 {
+	for i := range cfg.Users {
+		if user := &cfg.Users[i]; user.UnixID != 0 {
 			user.UIDNumber = user.UnixID
 			log.Info().Msg(fmt.Sprintf("User '%s': 'unixid' is deprecated - please move to 'uidnumber' as per documentation", user.Name))
 		}
 	}
-	for _, group := range cfg.Groups {
-		if group.UnixID != 0 {
+	for i := range cfg.Groups {
+		if group := &cfg.Groups[i]; group.UnixID != 0 {
 			group.GIDNumber = group.UnixID
 			log.Info().Msg(fmt.Sprintf("Group '%s': 'unixid' is deprecated - please move to 'gidnumber' as per documentation", group.Name))
 		}
