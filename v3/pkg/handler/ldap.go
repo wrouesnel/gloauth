@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/url"
@@ -271,6 +272,12 @@ func (h ldapHandler) Search(boundDN string, searchReq ldap.SearchRequest, conn n
 	*/
 	sr, err := s.ldap.Search(search)
 	h.log.Debug().Interface("result", sr).Msg("Backend Search result")
+	if sr == nil {
+		// the search failed outright: the connection, or encoding the request
+		h.log.Debug().Err(err).Msg("search Err")
+		stats.Frontend.Add("search_errors", 1)
+		return ldap.ServerSearchResult{ResultCode: searchErrorCode(err)}, err
+	}
 
 	if !wantAttributes {
 		h.log.Debug().Str("type", "No attributes").Msg("AP: Search Info")
@@ -354,15 +361,24 @@ func (h ldapHandler) Search(boundDN string, searchReq ldap.SearchRequest, conn n
 	}
 	h.log.Debug().Interface("result", ssr).Msg("Frontend Search result")
 	if err != nil {
-		e := err.(*ldap.Error)
 		h.log.Debug().Err(err).Msg("search Err")
 		stats.Frontend.Add("search_errors", 1)
-		ssr.ResultCode = ldap.LDAPResultCode(e.ResultCode)
+		ssr.ResultCode = searchErrorCode(err)
 		return ssr, err
 	}
 	stats.Frontend.Add("search_successes", 1)
 	h.log.Debug().Str("filter", search.Filter).Int("numentries", len(ssr.Entries)).Msg("AP: Search OK")
 	return ssr, nil
+}
+
+// searchErrorCode is the result code to answer a failed search with: the
+// directory's, or an operations error for a failure of our own.
+func searchErrorCode(err error) ldap.LDAPResultCode {
+	var e *ldap.Error
+	if errors.As(err, &e) {
+		return ldap.LDAPResultCode(e.ResultCode)
+	}
+	return ldap.LDAPResultOperationsError
 }
 
 func (h ldapHandler) buildReqAttributesList(ctx context.Context, filter string, filters []string) []string {

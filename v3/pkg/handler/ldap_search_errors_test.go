@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/glauth/ldap"
@@ -29,5 +30,14 @@ func TestLdapHandlerSearchFailures(t *testing.T) {
 				t.Errorf("got %v, %v; want %v", res.ResultCode, err, tt.want)
 			}
 		})
+	}
+}
+
+func TestSearchErrorCode(t *testing.T) {
+	if got := searchErrorCode(ldap.NewError(ldap.LDAPResultNoSuchObject, errors.New("gone"))); got != ldap.LDAPResultNoSuchObject {
+		t.Errorf("an LDAP error's code: %v", got)
+	}
+	if got := searchErrorCode(errors.New("something else")); got != ldap.LDAPResultOperationsError {
+		t.Errorf("another error's code: %v", got)
 	}
 }
