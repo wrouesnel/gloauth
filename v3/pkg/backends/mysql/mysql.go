@@ -48,7 +48,7 @@ CREATE TABLE IF NOT EXISTS users (
 	homedirectory VARCHAR(64) DEFAULT '',
 	disabled SMALLINT  DEFAULT 0,
 	passsha256 VARCHAR(64) DEFAULT '',
-	passbcrypt VARCHAR(64) DEFAULT '',
+	passbcrypt VARCHAR(128) DEFAULT '',
 	otpsecret VARCHAR(64) DEFAULT '',
 	yubikey VARCHAR(128) DEFAULT '',
 	sshkeys TEXT DEFAULT (''),
@@ -68,6 +68,8 @@ func (b MysqlBackend) MigrateSchema(db *sql.DB, checker func(*sql.DB, string, st
 	if !checker(db, "users", "sshkeys") {
 		db.Exec("ALTER TABLE users ADD COLUMN sshkeys TEXT DEFAULT ('')")
 	}
+	// Earlier versions made passbcrypt too narrow for a hex-encoded bcrypt hash.
+	db.Exec("ALTER TABLE users MODIFY passbcrypt VARCHAR(128) DEFAULT ''")
 	if checker(db, "groups", "name") {
 		db.Exec("DROP TABLE ldapgroups")
 		db.Exec("ALTER TABLE groups RENAME ldapgroups")
