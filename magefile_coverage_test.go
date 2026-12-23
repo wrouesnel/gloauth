@@ -56,8 +56,10 @@ func TestCheckCoverage(t *testing.T) {
 	block := func(file string, start int, covered bool) coverageBlock {
 		return coverageBlock{file: "github.com/wrouesnel/gloauth/v3/" + file, start: start, end: start + 1, statements: 1, covered: covered}
 	}
-	// Covered, ignored by a marker, and in a generated file: nothing missing.
-	if err := checkCoverage([]coverageBlock{block("a.go", 3, true), block("a.go", 4, false), block("mock.go", 4, false)}, read); err != nil {
+	// Covered, ignored by a marker on its first line or on the brace line above it,
+	// and in a generated file: nothing missing.
+	if err := checkCoverage([]coverageBlock{block("a.go", 3, true), block("a.go", 4, false), block("a.go", 5, false),
+		block("mock.go", 4, false)}, read); err != nil {
 		t.Fatal(err)
 	}
 	// An uncovered block without a marker fails the check.

@@ -17,8 +17,9 @@ import (
 )
 
 // coverageIgnoreMarker excludes an uncovered block from CoverageCheck: it goes in
-// a trailing comment, with a reason, on the line where the block starts, as the
-// cover profile reports it:
+// a trailing comment, with a reason, on the line where the block starts. The cover
+// profile starts a block at its first statement, so the line above, which holds
+// the brace opening it, counts too:
 //
 //	if _, err := rand.Read(b); err != nil { // coverage:ignore: crypto/rand doesn't fail
 const coverageIgnoreMarker = "coverage:ignore:"
@@ -121,7 +122,7 @@ func checkCoverage(blocks []coverageBlock, readFile func(string) ([]byte, error)
 			lines = strings.Split(string(data), "\n")
 			sources[path] = lines
 		}
-		if generated(lines) || b.start-1 < len(lines) && strings.Contains(lines[b.start-1], coverageIgnoreMarker) {
+		if generated(lines) || marked(lines, b.start) || marked(lines, b.start-1) {
 			ignored += b.statements
 			continue
 		}
@@ -150,4 +151,9 @@ func generated(lines []string) bool {
 		}
 	}
 	return false
+}
+
+// marked reports whether the 1-based line carries a coverage:ignore marker.
+func marked(lines []string, line int) bool {
+	return line >= 1 && line <= len(lines) && strings.Contains(lines[line-1], coverageIgnoreMarker)
 }
