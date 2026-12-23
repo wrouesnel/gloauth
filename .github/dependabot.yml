@@ -20,7 +20,7 @@ updates:
         update-types: ["major"]
   # The build system at the root and the server in v3/, updated together.
   - package-ecosystem: "gomod"
-    directories: ["/", "/v2"]
+    directories: ["/", "/v3"]
     schedule:
       interval: "weekly"
     # The group's PR, a PR for each major, and security updates.
