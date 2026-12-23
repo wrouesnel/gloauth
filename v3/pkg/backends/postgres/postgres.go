@@ -34,7 +34,7 @@ func (b PostgresBackend) GetPrepareSymbol() string {
 //
 //nolint:errcheck // schema statements are best effort, as they were in the plugin
 func (b PostgresBackend) CreateSchema(db *sql.DB) {
-	statement, _ := db.Prepare(`
+	db.Exec(`
 CREATE TABLE IF NOT EXISTS users (
 	id SERIAL PRIMARY KEY,
 	name TEXT NOT NULL,
@@ -54,17 +54,11 @@ CREATE TABLE IF NOT EXISTS users (
 	sshkeys TEXT DEFAULT '',
 	custattr TEXT DEFAULT '{}')
 `)
-	statement.Exec()
-	statement, _ = db.Prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_user_name on users(name)")
-	statement.Exec()
-	statement, _ = db.Prepare("CREATE TABLE IF NOT EXISTS ldapgroups (id SERIAL PRIMARY KEY, name TEXT NOT NULL, gidnumber INTEGER NOT NULL)")
-	statement.Exec()
-	statement, _ = db.Prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_group_name on ldapgroups(name)")
-	statement.Exec()
-	statement, _ = db.Prepare("CREATE TABLE IF NOT EXISTS includegroups (id SERIAL PRIMARY KEY, parentgroupid INTEGER NOT NULL, includegroupid INTEGER NOT NULL)")
-	statement.Exec()
-	statement, _ = db.Prepare("CREATE TABLE IF NOT EXISTS capabilities (id SERIAL PRIMARY KEY, userid INTEGER NOT NULL, action TEXT NOT NULL, object TEXT NOT NULL)")
-	statement.Exec()
+	db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_user_name on users(name)")
+	db.Exec("CREATE TABLE IF NOT EXISTS ldapgroups (id SERIAL PRIMARY KEY, name TEXT NOT NULL, gidnumber INTEGER NOT NULL)")
+	db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_group_name on ldapgroups(name)")
+	db.Exec("CREATE TABLE IF NOT EXISTS includegroups (id SERIAL PRIMARY KEY, parentgroupid INTEGER NOT NULL, includegroupid INTEGER NOT NULL)")
+	db.Exec("CREATE TABLE IF NOT EXISTS capabilities (id SERIAL PRIMARY KEY, userid INTEGER NOT NULL, action TEXT NOT NULL, object TEXT NOT NULL)")
 }
 
 // Migrate schema if necessary
@@ -72,13 +66,10 @@ CREATE TABLE IF NOT EXISTS users (
 //nolint:errcheck // schema statements are best effort, as they were in the plugin
 func (b PostgresBackend) MigrateSchema(db *sql.DB, checker func(*sql.DB, string, string) bool) {
 	if !checker(db, "users", "sshkeys") {
-		statement, _ := db.Prepare("ALTER TABLE users ADD COLUMN sshkeys TEXT DEFAULT ''")
-		statement.Exec()
+		db.Exec("ALTER TABLE users ADD COLUMN sshkeys TEXT DEFAULT ''")
 	}
 	if checker(db, "groups", "name") {
-		statement, _ := db.Prepare("DROP TABLE ldapgroups")
-		statement.Exec()
-		statement, _ = db.Prepare("ALTER TABLE groups RENAME TO ldapgroups")
-		statement.Exec()
+		db.Exec("DROP TABLE ldapgroups")
+		db.Exec("ALTER TABLE groups RENAME TO ldapgroups")
 	}
 }
