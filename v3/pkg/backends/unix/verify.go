@@ -50,7 +50,7 @@ func verifyPassword(hash, password string) error {
 		}
 		return nil
 	case strings.HasPrefix(hash, "$1$"), strings.HasPrefix(hash, "$5$"), strings.HasPrefix(hash, "$6$"):
-		if !crypt.IsHashSupported(hash) {
+		if !crypt.IsHashSupported(hash) { // coverage:ignore: the $1$, $5$ and $6$ schemes matched here are all registered by the imports above
 			return errUnsupportedHash
 		}
 		if err := crypt.NewFromHash(hash).Verify(hash, []byte(password)); err != nil {
