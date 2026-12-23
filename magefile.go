@@ -604,6 +604,7 @@ func Tools() (err error) {
 	if berr := toolBuild("static", []string{"golangci-lint", "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0"},
 		[]string{"gocovmerge", "github.com/wadey/gocovmerge@latest"},
 		[]string{"mockgen", mockgenTool},
+		[]string{"govulncheck", "golang.org/x/vuln/cmd/govulncheck@v1.11.0"},
 	); berr != nil {
 		return berr
 	}
@@ -629,6 +630,13 @@ func lintArgs(args ...string) []string {
 		"--timeout=%s", linterDeadline.String()), "--new-from-rev=" + lintBaseRev}
 	returnedArgs = append(returnedArgs, args...)
 	return returnedArgs
+}
+
+// Vulncheck fails if the code reaches a known vulnerability in its dependencies or
+// in the Go toolchain building it.
+func Vulncheck() error {
+	mg.Deps(Tools)
+	return runIn("govulncheck", "./...")
 }
 
 // Lint runs golangci-lint for code quality. CI will run this before accepting PRs.
@@ -827,7 +835,7 @@ func Coverage() error {
 //
 //nolint:unparam
 func All() error {
-	mg.SerialDeps(Style, Lint, Test, Coverage, ReleaseAll)
+	mg.SerialDeps(Style, Lint, Vulncheck, Test, Coverage, ReleaseAll)
 	return nil
 }
 
