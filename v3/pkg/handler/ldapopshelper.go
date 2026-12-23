@@ -220,6 +220,7 @@ func (l LDAPOpsHelper) Bind(ctx context.Context, h LDAPOpsHandler, bindDN, bindS
 	// Then ensure the OTP is valid before checking
 	if !validotp {
 		h.GetLog().Info().Str("binddn", bindDN).Str("src", conn.RemoteAddr().String()).Msg("invalid OTP token")
+		l.maybePutInTimeout(ctx, h, conn, true)
 		return ldap.LDAPResultInvalidCredentials, nil
 	}
 

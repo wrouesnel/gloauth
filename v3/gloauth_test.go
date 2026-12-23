@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"database/sql"
-	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -408,13 +407,10 @@ func waitForPort(host string, timeout time.Duration) error {
 	for {
 		conn, err := ldap.Dial("tcp", host)
 		if err == nil {
-			err = conn.Bind("_", "_")
+			// An anonymous bind, since a failed one would count towards
+			// LimitFailedBinds.
+			err = conn.Bind("", "")
 			if err == nil {
-				conn.Close()
-				return fmt.Errorf("Successfully authenticated to gloauth. This should not happen")
-			}
-			e := &ldap.Error{}
-			if errors.As(err, &e) && e.ResultCode == 49 {
 				conn.Close()
 				return nil
 			}
