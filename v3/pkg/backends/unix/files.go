@@ -156,11 +156,12 @@ func (f *accountFiles) load() (snap *snapshot, reloaded bool, err error) {
 
 	snap, err = parseAccountFiles(paths[0], paths[1], paths[2])
 	if err != nil {
-		if f.current != nil {
-			// Keep serving the last good copy rather than failing every request
-			// while the files are being replaced.
+		if f.current != nil && stamps[1].same(f.stamps[1]) {
+			// Keep serving the last good copy while the other files can't be read,
+			// but not once shadow has changed: it may have locked an account.
 			return f.current, false, err
 		}
+		f.current = nil
 		return nil, false, err
 	}
 	f.stamps = stamps
@@ -279,6 +280,9 @@ func parseAccountFiles(passwdPath, shadowPath, groupPath string) (*snapshot, err
 	return snap, nil
 }
 
+// maxLineLength is the longest line read from the account files.
+const maxLineLength = 16 << 20
+
 // readColonFile calls fn with the fields of each non-empty, non-comment line.
 // Lines fn rejects are skipped and reported in warnings, so that one bad line
 // doesn't take down every account.
@@ -290,6 +294,8 @@ func readColonFile(path string, warnings *[]string, fn func(fields []string) err
 	defer file.Close()
 
 	scanner := bufio.NewScanner(file)
+	// A group with thousands of members has a line longer than the default 64 KB.
+	scanner.Buffer(nil, maxLineLength)
 	lineNo := 0
 	for scanner.Scan() {
 		lineNo++
