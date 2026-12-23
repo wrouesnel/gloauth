@@ -37,7 +37,7 @@ func NewConfig(checkConfig bool, location string, args map[string]interface{}) (
 	// Handle parsed flags
 	cfg, err = handleArgs(cfg, args)
 	if err != nil {
-		return nil, err
+		return nil, err // coverage:ignore: handleArgs never fails
 	}
 
 	// Handle parsing of legacy [frontend] section into [ldap] and/or [ldaps] sections
@@ -150,7 +150,7 @@ func parseConfigFile(configFileLocation string, args map[string]interface{}) (*c
 			destbuf := new(bytes.Buffer)
 			err = toml.NewEncoder(destbuf).Encode(rawCfgStruct)
 			if err != nil {
-				return cfg, err
+				return cfg, err // coverage:ignore: what the toml decoder made of the files encodes again
 			}
 			fmt.Println(destbuf.String())
 			merged := config.Config{}
@@ -247,10 +247,6 @@ func mergeConfigs(config1 interface{}, config2 interface{}) error {
 		switch element2 := cfg2.(type) {
 		case map[string]interface{}:
 			//fmt.Println(strings.Repeat("     ", depth), " - A map")
-			element2, ok := cfg2.(map[string]interface{})
-			if !ok {
-				return fmt.Errorf("config source: %s is not a map", keyName)
-			}
 			element1, ok := cfg1.(*map[string]interface{})
 			if !ok {
 				return fmt.Errorf("config dest: %s is not a map", keyName)
@@ -283,10 +279,6 @@ func mergeConfigs(config1 interface{}, config2 interface{}) error {
 			}
 		case []map[string]interface{}:
 			//fmt.Println(strings.Repeat("     ", depth), " - An array")
-			element2, ok := cfg2.([]map[string]interface{})
-			if !ok {
-				return fmt.Errorf("config source: %s is not a map array", keyName)
-			}
 			//fmt.Println(strings.Repeat("     ", depth), "  - element2: ", element2)
 			element1, ok := cfg1.(*[]map[string]interface{})
 			if !ok {
@@ -294,26 +286,9 @@ func mergeConfigs(config1 interface{}, config2 interface{}) error {
 			}
 			//fmt.Println(strings.Repeat("     ", depth), "  - element1: ", element1)
 			*element1 = append(*element1, element2...)
-		case string:
-			//fmt.Println(strings.Repeat("     ", depth), " - A string")
-			element2, ok := cfg2.(string)
-			if !ok {
-				return fmt.Errorf("config: %s is not a string", keyName)
-			}
-		case bool:
-			//fmt.Println(strings.Repeat("     ", depth), " - A boolean")
-			element2, ok := cfg2.(bool)
-			if !ok {
-				return fmt.Errorf("config: %s is not a boolean value", keyName)
-			}
-		case float64:
-			//fmt.Println(strings.Repeat("     ", depth), " - A float64")
-			element2, ok := cfg2.(float64)
-			if !ok {
-				return fmt.Errorf("config: %s is not a float64 value", keyName)
-			}
-		case nil:
-			//fmt.Println(strings.Repeat("     ", depth), " - Nil")
+		case string, bool, float64, nil:
+			// A value where an earlier file has a table or an array of tables: the
+			// earlier file's is kept.
 		default:
 			log.Info().Str("type", reflect.TypeOf(element2).String()).Msg("Unknown element type found in configuration file. Ignoring.")
 		}
