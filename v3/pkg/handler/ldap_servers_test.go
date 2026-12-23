@@ -61,4 +61,13 @@ func TestLdapHandlerDoesNotWaitForABusyMonitor(t *testing.T) {
 	if _, err := h.getSession(testConn(t)); err == nil {
 		t.Error("a session was opened to a directory that's down")
 	}
+
+	// A monitor ready for it gets the request.
+	h.doPing = make(chan bool, 1)
+	if _, err := h.getSession(testConn(t)); err == nil {
+		t.Error("a session was opened to a directory that's down")
+	}
+	if len(h.doPing) != 1 {
+		t.Error("the monitor wasn't asked to check the servers")
+	}
 }
