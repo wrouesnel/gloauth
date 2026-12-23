@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/rs/zerolog"
@@ -52,17 +53,38 @@ type sourceInfo struct {
 }
 
 type LDAPOpsHelper struct {
-	sources     map[string]*sourceInfo
-	nextPruning time.Time
+	// limits is shared by every copy of the helper, and every connection.
+	limits *bindLimits
 
 	tracer trace.Tracer
 }
 
+// bindLimits are the failed binds seen from each source address.
+type bindLimits struct {
+	mu          sync.Mutex
+	sources     map[string]*sourceInfo
+	nextPruning time.Time
+}
+
+// source returns the failed binds seen from an address, starting afresh for a new
+// one. The caller holds mu.
+func (b *bindLimits) source(cfg *config.Config, remoteAddr string, now time.Time) (*sourceInfo, bool) {
+	if info, ok := b.sources[remoteAddr]; ok {
+		return info, true
+	}
+	info := &sourceInfo{
+		lastSeen:  now,
+		failures:  make(chan failedBind, max(cfg.Behaviors.NumberOfFailedBinds, 1)),
+		waitUntil: now,
+	}
+	b.sources[remoteAddr] = info
+	return info, false
+}
+
 func NewLDAPOpsHelper(tracer trace.Tracer) LDAPOpsHelper {
 	helper := LDAPOpsHelper{
-		sources:     make(map[string]*sourceInfo),
-		nextPruning: time.Now(),
-		tracer:      tracer,
+		limits: &bindLimits{sources: make(map[string]*sourceInfo), nextPruning: time.Now()},
+		tracer: tracer,
 	}
 	return helper
 }
@@ -821,13 +843,10 @@ func (l LDAPOpsHelper) isInTimeout(ctx context.Context, handler LDAPOpsHandler, 
 
 	remoteAddr := l.getAddr(ctx, conn)
 	now := time.Now()
-	info, ok := l.sources[remoteAddr]
+	l.limits.mu.Lock()
+	defer l.limits.mu.Unlock()
+	info, ok := l.limits.source(cfg, remoteAddr, now)
 	if !ok {
-		l.sources[remoteAddr] = &sourceInfo{
-			lastSeen:  now,
-			failures:  make(chan failedBind, cfg.Behaviors.NumberOfFailedBinds),
-			waitUntil: now,
-		}
 		return false
 	}
 	// update so that this source does not get pruned
@@ -850,12 +869,14 @@ func (l LDAPOpsHelper) maybePutInTimeout(ctx context.Context, handler LDAPOpsHan
 
 	remoteAddr := l.getAddr(ctx, conn)
 	now := time.Now()
-	info, _ := l.sources[remoteAddr]
+	l.limits.mu.Lock()
+	defer l.limits.mu.Unlock()
+	info, _ := l.limits.source(cfg, remoteAddr, now)
 	// if we have a failed bind...
 	if noteFailure {
 		info.failures <- failedBind{ts: time.Now()}
 		// if we now have 3 failed binds in a row
-		if len(info.failures) == cfg.Behaviors.NumberOfFailedBinds {
+		if len(info.failures) == cap(info.failures) {
 			// we cannot have more than 3 failed binds in our channel so pop the oldest one
 			pruned := <-info.failures
 			// if we have 3 failed bind in a row in less than 3 seconds
@@ -871,13 +892,13 @@ func (l LDAPOpsHelper) maybePutInTimeout(ctx context.Context, handler LDAPOpsHan
 	}
 	// Prune old IPs
 	// TODO We should ensure that the time between prunings is bigger than the time to determine rapid failed binds
-	if l.nextPruning.Before(now) {
-		for sourceIP, sourceInfo := range l.sources {
+	if l.limits.nextPruning.Before(now) {
+		for sourceIP, sourceInfo := range l.limits.sources {
 			if sourceInfo.lastSeen.Add(cfg.Behaviors.PruneSourcesOlderThan * time.Second).Before(now) {
-				delete(l.sources, sourceIP)
+				delete(l.limits.sources, sourceIP)
 			}
 		}
-		l.nextPruning = time.Now().Add(cfg.Behaviors.PruneSourceTableEvery * time.Second)
+		l.limits.nextPruning = time.Now().Add(cfg.Behaviors.PruneSourceTableEvery * time.Second)
 	}
 	return false
 }
