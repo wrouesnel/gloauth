@@ -1,6 +1,7 @@
 package idp
 
 import (
+	"context"
 	"net/http"
 	"net/url"
 	"testing"
@@ -42,5 +43,22 @@ func TestRevokeRetiredRefreshToken(t *testing.T) {
 	h.revoke(old, "refresh_token")
 	if status, _ := h.refreshError(current); status == http.StatusOK {
 		t.Fatal("revoking the replaced refresh token left its replacement working")
+	}
+}
+
+// zitadel asks GetRefreshTokenInfo before revoking. For a replaced token it must
+// name the current one: otherwise zitadel tries the token as an encrypted access
+// token, and once in a while decrypting it "works" and gives a junk ID, so the
+// revocation silently misses.
+func TestRefreshTokenInfoForReplacedToken(t *testing.T) {
+	h := newHarness(t, config.OIDC{})
+	old := h.signInTo(testApp, "alice").RefreshToken
+	current := h.refresh(old).RefreshToken
+	user, id, err := h.p.store.GetRefreshTokenInfo(context.Background(), testApp, old)
+	if err != nil {
+		t.Fatalf("GetRefreshTokenInfo for the replaced token: %v", err)
+	}
+	if user != "alice" || id != secretKey(current) {
+		t.Fatalf("GetRefreshTokenInfo for the replaced token: %q %q, want alice and the current token's key", user, id)
 	}
 }
