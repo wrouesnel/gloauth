@@ -3,6 +3,7 @@ package handler
 import (
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/rs/zerolog"
 
@@ -27,6 +28,20 @@ func TestLdapHandlerWithAServerDown(t *testing.T) {
 	}
 	if got, err := h.Bind("cn=alice,dc=glauth,dc=com", "secret", testConn(t)); got != ldap.LDAPResultSuccess {
 		t.Errorf("Bind: %v, %v", got, err)
+	}
+}
+
+// The monitor checks the servers when asked.
+func TestLdapHandlerChecksServersWhenAsked(t *testing.T) {
+	dir := startDirectory(t, nil)
+	h := newTestLdapHandler(proxyBackend(dir.url))
+	before := dir.closes.Load()
+	h.doPing <- true
+	for deadline := time.Now().Add(5 * time.Second); dir.closes.Load() == before; {
+		if time.Now().After(deadline) {
+			t.Fatal("the directory wasn't checked within 5s of asking")
+		}
+		time.Sleep(time.Millisecond)
 	}
 }
 
