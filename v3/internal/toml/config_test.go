@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/wrouesnel/gloauth/v3/pkg/backends"
@@ -455,8 +456,13 @@ func TestNewConfigOIDCOnly(t *testing.T) {
 	}
 }
 
+// registerOnce registers the tomltest backend once per process.
+var registerOnce sync.Once
+
 func TestNewConfigNormalisesDatastores(t *testing.T) {
-	backends.Register("tomltest", func(...handler.Option) handler.Handler { return nil })
+	registerOnce.Do(func() {
+		backends.Register("tomltest", func(...handler.Option) handler.Handler { return nil })
+	})
 	cfg, err := NewConfig(false, writeConfig(t, `
 yubikeyclientid = "1"
 yubikeysecret = "c2VjcmV0"

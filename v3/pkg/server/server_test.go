@@ -322,6 +322,13 @@ func TestRealPluginLoadFails(t *testing.T) {
 	}
 }
 
+// The servertest backend is registered once per process, and calls registeredMade
+// as it's made.
+var (
+	registerOnce   sync.Once
+	registeredMade func(...handler.Option)
+)
+
 func TestBackendsAndHelpers(t *testing.T) {
 	// The ldap backend stops the process unless its servers answer.
 	upstream, err := net.Listen("tcp", "127.0.0.1:0")
@@ -339,11 +346,14 @@ func TestBackendsAndHelpers(t *testing.T) {
 		}
 	}()
 
-	var registered int
-	backends.Register("servertest", func(opts ...handler.Option) handler.Handler {
-		registered++
-		return handler.NewConfigHandler(opts...)
+	registered := 0
+	registerOnce.Do(func() {
+		backends.Register("servertest", func(opts ...handler.Option) handler.Handler {
+			registeredMade(opts...)
+			return handler.NewConfigHandler(opts...)
+		})
 	})
+	registeredMade = func(...handler.Option) { registered++ }
 	var logs syncBuffer
 	cfg := &config.Config{
 		YubikeyClientID: "1",
