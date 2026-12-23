@@ -12,6 +12,8 @@ import (
 	"testing"
 
 	"github.com/rs/zerolog"
+
+	"github.com/wrouesnel/gloauth/v3/pkg/config"
 )
 
 // restart replaces the provider with a new one on the same config, as a restart
@@ -88,5 +90,25 @@ func TestSessionsOutlastRestarts(t *testing.T) {
 	}
 	if status := h.refreshStatus(testApp, refreshed.RefreshToken); status == http.StatusOK {
 		t.Fatal("an ended session's refresh token works after a restart")
+	}
+}
+
+// The state file holds users' names, emails, groups and addresses, so only the
+// provider's user may read it, even in a directory others can list.
+func TestStateFilePermissions(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "state")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	h := newHarness(t, config.OIDC{StateDir: dir})
+	h.signInTo(testApp, "alice")
+	for _, name := range []string{stateDBFile, stateDBFile + "-wal"} {
+		info, err := os.Stat(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if perm := info.Mode().Perm(); perm&0o077 != 0 {
+			t.Errorf("%s has mode %04o, want no access for group or others", name, perm)
+		}
 	}
 }
