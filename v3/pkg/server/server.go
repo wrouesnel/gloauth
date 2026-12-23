@@ -20,6 +20,16 @@ import (
 	"github.com/wrouesnel/gloauth/v3/pkg/handler"
 )
 
+// pluginSymbols is what NewServer uses of a loaded plugin.
+type pluginSymbols interface {
+	Lookup(symName string) (plugin.Symbol, error)
+}
+
+// openPlugin loads a plugin. Tests replace it: loading a real plugin needs cgo.
+var openPlugin = func(path string) (pluginSymbols, error) {
+	return plugin.Open(path)
+}
+
 type LdapSvc struct {
 	c        *config.Config
 	yubiAuth *yubigo.YubiAuth
@@ -67,7 +77,7 @@ func NewServer(opts ...Option) (*LdapSvc, error) {
 				handler.Tracer(s.tracer),
 			)
 		case "plugin":
-			plug, err := plugin.Open(s.c.Helper.Plugin)
+			plug, err := openPlugin(s.c.Helper.Plugin)
 			if err != nil {
 				return nil, errors.New(fmt.Sprintf("Unable to load specified helper plugin: %s", err))
 			}
@@ -150,7 +160,7 @@ func NewServer(opts ...Option) (*LdapSvc, error) {
 				handler.Tracer(s.tracer),
 			)
 		case "plugin":
-			plug, err := plugin.Open(backend.Plugin)
+			plug, err := openPlugin(backend.Plugin)
 			if err != nil {
 				return nil, fmt.Errorf("unable to load specified backend plugin: %s", err)
 			}
