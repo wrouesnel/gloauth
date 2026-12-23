@@ -520,13 +520,14 @@ func (h ldapHandler) ping() error {
 		var err error
 		dest := fmt.Sprintf("%s:%d", s.Hostname, s.Port)
 		start := time.Now()
-		if h.servers[0].Scheme == "ldaps" {
+		switch s.Scheme {
+		case "ldaps":
 			tlsCfg := &tls.Config{}
 			if h.backend.Insecure {
 				tlsCfg.InsecureSkipVerify = true
 			}
 			l, err = ldap.DialTLS("tcp", dest, tlsCfg)
-		} else if h.servers[0].Scheme == "ldap" {
+		case "ldap":
 			l, err = ldap.Dial("tcp", dest)
 		}
 		elapsed := time.Since(start)
