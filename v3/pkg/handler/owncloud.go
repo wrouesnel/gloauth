@@ -429,9 +429,3 @@ func (s ownCloudSession) getUsers(userName string) ([]msgraph.User, error) {
 
 	return ret, nil
 }
-
-func (s ownCloudSession) redirectPolicyFunc(req *http.Request, via []*http.Request) error {
-	s.log.Debug().Str("username", s.user).Msg("Setting user and password")
-	req.SetBasicAuth(s.user, s.password)
-	return nil
-}
