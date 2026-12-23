@@ -51,10 +51,10 @@ func captureStderr(t *testing.T) func() string {
 
 func TestInitLoggingToStderr(t *testing.T) {
 	for _, tc := range []struct {
-		name    string
-		debug   bool
+		name       string
+		debug      bool
 		structured bool
-		level   zerolog.Level
+		level      zerolog.Level
 	}{
 		{"structured", false, true, zerolog.InfoLevel},
 		{"console with debug", true, false, zerolog.DebugLevel},
