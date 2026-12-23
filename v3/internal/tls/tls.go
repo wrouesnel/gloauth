@@ -4,6 +4,7 @@ import (
 	tls "crypto/tls"
 	"crypto/x509"
 	"encoding/pem"
+	"fmt"
 
 	"github.com/rs/zerolog"
 )
@@ -68,7 +69,7 @@ func MakeTLS(clientCert, key []byte, legacy bool) (*tls.Config, error) {
 	for _, cert := range DecodePEM(clientCert).Certificate {
 		x509Cert, err := x509.ParseCertificate(cert)
 		if err != nil {
-			log.Error().Err(err).Msg("issue parsing cert PEM")
+			return nil, fmt.Errorf("parsing a certificate of the chain: %w", err)
 		}
 		rootCAs.AddCert(x509Cert)
 	}
