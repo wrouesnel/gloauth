@@ -14,7 +14,8 @@ RUN go mod download && cd v3 && go mod download
 COPY . .
 RUN go run mage.go releaseBin "${TARGETOS}-${TARGETARCH}" \
     && mkdir /out \
-    && cp bin/*_"${TARGETOS}-${TARGETARCH}"/* /out/
+    && cp bin/*_"${TARGETOS}-${TARGETARCH}"/* /out/ \
+    && ln -s gloauth /out/glauth
 
 # Runs as root: it binds ports below 1024 and the unix backend reads shadow.
 FROM gcr.io/distroless/static-debian13
@@ -23,7 +24,8 @@ LABEL org.opencontainers.image.title="gloauth" \
       org.opencontainers.image.description="An LDAP server with config, SQL, LDAP proxy and Unix account backends, and a light OpenID Connect provider" \
       org.opencontainers.image.licenses="MIT"
 
-COPY --from=build /out/gloauth /bin/gloauth
+# /bin/glauth is kept for deployments from before the rename.
+COPY --from=build /out/ /bin/
 COPY docker-default.cfg /config/config.cfg
 
 EXPOSE 389 636 5555 8080

@@ -30,7 +30,7 @@ gloauth 3.0.0 is the release that renamed this fork from glauth. What changed:
 
 What still works as before, so a deployment only needs the new binary:
 
-- Config files are unchanged, including the container's default `/config/glauth.crt` and `/config/glauth.key`.
+- Config files are unchanged, including the container's default `/config/glauth.crt` and `/config/glauth.key`, and the image still has `/bin/glauth`, as a link to `/bin/gloauth`.
 - Browsers signed in to the OIDC provider stay signed in: the old `glauth_session` cookie is still read, and is replaced when the user next signs in.
 - OIDC signing keys and `derived` client secrets stay the same.
 - The `pam` backend uses the `gloauth` PAM service, or `glauth` when only that one is set up.
