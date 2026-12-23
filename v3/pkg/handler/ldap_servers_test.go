@@ -1,7 +1,10 @@
 package handler
 
 import (
+	"sync"
 	"testing"
+
+	"github.com/rs/zerolog"
 
 	"github.com/glauth/ldap"
 )
@@ -24,5 +27,38 @@ func TestLdapHandlerWithAServerDown(t *testing.T) {
 	}
 	if got, err := h.Bind("cn=alice,dc=glauth,dc=com", "secret", testConn(t)); got != ldap.LDAPResultSuccess {
 		t.Errorf("Bind: %v, %v", got, err)
+	}
+}
+
+// A directory server whose certificate isn't trusted isn't used.
+func TestLdapHandlerUntrustedCertificate(t *testing.T) {
+	dir := startDirectory(t, selfSigned(t))
+	h := newTestLdapHandler(proxyBackend(dir.url))
+	h.lock.Lock()
+	status := h.servers[0].Status
+	h.lock.Unlock()
+	if status != Down {
+		t.Errorf("status %v, want Down", status)
+	}
+}
+
+// A session that can't be opened asks the monitor to check the servers, without
+// waiting for it if it's busy.
+func TestLdapHandlerDoesNotWaitForABusyMonitor(t *testing.T) {
+	dir := startDirectory(t, nil)
+	dir.stop()
+	server, err := parseURL(dir.url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server.Status = Up
+	logger := zerolog.Nop()
+	h := ldapHandler{
+		backend: proxyBackend(dir.url), log: &logger, lock: &sync.Mutex{},
+		sessions: map[string]ldapSession{}, servers: []ldapBackend{server},
+		doPing: make(chan bool), // with no monitor to take the request
+	}
+	if _, err := h.getSession(testConn(t)); err == nil {
+		t.Error("a session was opened to a directory that's down")
 	}
 }
