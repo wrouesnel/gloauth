@@ -145,6 +145,9 @@ func (a *LDAPAuthenticator) LookUp(ctx context.Context, username string) (*Ident
 	}
 	switch {
 	case len(entries) == 0:
+		if err := a.checkSeesUsers(conn); err != nil {
+			return nil, err
+		}
 		return nil, ErrAccountGone
 	case len(entries) > 1:
 		return nil, fmt.Errorf("reading %s's entry: found %d entries", username, len(entries))
@@ -175,13 +178,34 @@ func (a *LDAPAuthenticator) findUser(conn *ldap.Conn, username string) ([]*ldap.
 	res, err := conn.Search(ldap.NewSearchRequest(a.BaseDN, ldap.ScopeWholeSubtree, ldap.NeverDerefAliases,
 		2, 0, false, a.userFilter(username), userAttributes, nil))
 	if err != nil {
-		var lerr *ldap.Error
-		if errors.As(err, &lerr) && lerr.ResultCode == ldap.LDAPResultNoSuchObject {
-			return nil, nil
-		}
+		// Including noSuchObject, for a base DN that doesn't exist: that is a mistake in
+		// the config, not a user who is gone.
 		return nil, fmt.Errorf("reading %s's entry: %w", username, err)
 	}
 	return res.Entries, nil
+}
+
+// checkSeesUsers fails unless the lookup account can see a user other than itself,
+// so that a user it can't find is gone, not hidden from it.
+func (a *LDAPAuthenticator) checkSeesUsers(conn *ldap.Conn) error {
+	res, err := conn.Search(ldap.NewSearchRequest(a.BaseDN, ldap.ScopeWholeSubtree, ldap.NeverDerefAliases,
+		2, 0, false, a.userFilter("*"), []string{"dn"}, nil))
+	if err != nil {
+		var lerr *ldap.Error
+		if errors.As(err, &lerr) && lerr.ResultCode == ldap.LDAPResultSizeLimitExceeded {
+			return nil // more than one, so not just itself
+		}
+		return fmt.Errorf("checking the lookup account can see users: %w", err)
+	}
+	// gloauth lets every account see its own entry, which may be under another DN
+	// than the one it binds as, so entries are compared by name.
+	self := firstRDNValue(a.LookupBindDN)
+	for _, e := range res.Entries {
+		if !strings.EqualFold(firstRDNValue(e.DN), self) {
+			return nil
+		}
+	}
+	return fmt.Errorf("the lookup account %s can't see any users under %s: it needs to be able to search them", a.LookupBindDN, a.BaseDN)
 }
 
 // disabled says whether an entry is of a disabled account: gloauth's backends say
