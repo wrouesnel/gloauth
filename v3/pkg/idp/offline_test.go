@@ -332,7 +332,7 @@ func (h *harness) endRefreshGrace() {
 	h.p.store.mu.Lock()
 	defer h.p.store.mu.Unlock()
 	for key, r := range h.p.store.retired {
-		r.until = timeNow().Add(-time.Second)
+		r.graceUntil = timeNow().Add(-time.Second)
 		h.p.store.retired[key] = r
 	}
 }

@@ -84,7 +84,7 @@ Against Active Directory, or a gloauth whose `ldap` backend forwards to it, user
 
 #### Long-lived sign-ins
 
-An application that asks for `offline_access` gets a refresh token, which it uses to get new tokens without the user. Each refresh token works once: the reply carries the next one. If an application never gets that reply, it can use the same token again for 30 seconds.
+An application that asks for `offline_access` gets a refresh token, which it uses to get new tokens without the user. Each refresh token works once: the reply carries the next one. If an application never gets that reply, it can use the same token once more within 30 seconds. A used token turning up at any other time means someone else has it, so the sign-in ends and the user has to sign in again.
 
 Give the provider a lookup account, an LDAP account that can search for users, to check the user again at each refresh:
 

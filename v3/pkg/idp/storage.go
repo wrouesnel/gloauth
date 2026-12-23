@@ -22,8 +22,11 @@ const (
 	// refreshGrace is how long a refresh token still works after it has been used,
 	// for an application that never got the reply with its successor.
 	refreshGrace = 30 * time.Second
-	groupsScope  = "groups"
-	groupsClaim  = "groups"
+	// reuseMemory is how long used refresh tokens are remembered, so that one turning
+	// up again ends its sign-in.
+	reuseMemory = 24 * time.Hour
+	groupsScope = "groups"
+	groupsClaim = "groups"
 )
 
 var (
@@ -43,7 +46,7 @@ type storage struct {
 	codes         map[string]string // code -> auth request ID
 	accessTokens  map[string]*accessToken
 	refreshTokens map[string]*refreshToken // by secretKey of the token
-	retired       map[string]retiredToken  // used refresh tokens, by secretKey, during refreshGrace
+	retired       map[string]retiredToken  // used refresh tokens, by secretKey, for reuseMemory
 	sessions      map[string]*session      // by secretKey of the cookie
 	apps          map[string]time.Time     // client ID -> last sign-in, for the admin page
 }
@@ -198,11 +201,16 @@ type refreshToken struct {
 	offline    bool
 }
 
-// retiredToken is a refresh token that has been used, which still works during
-// refreshGrace, standing for its sign-in's current token.
+// retiredToken is a refresh token that has been used. It may be used once more
+// during refreshGrace, by an application that never got the reply with its
+// successor, standing for that successor while nobody has used it. Turning up at
+// any other time means someone else has it, and ends the sign-in.
 type retiredToken struct {
-	handle string
-	until  time.Time
+	handle     string
+	successor  string    // secretKey of the token that replaced it
+	graceUntil time.Time // zero for a token the application never had
+	retried    bool
+	until      time.Time // when it is forgotten
 }
 
 func (t *refreshToken) GetAMR() []string                 { return t.amr }
@@ -319,6 +327,11 @@ func (s *storage) endUser(username string) (sessions, offline int) {
 func (s *storage) endSignIn(handle string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.endSignInLocked(handle)
+}
+
+// endSignInLocked is endSignIn for a caller holding s.mu.
+func (s *storage) endSignInLocked(handle string) bool {
 	for key, t := range s.refreshTokens {
 		if t.handle == handle {
 			delete(s.refreshTokens, key)
@@ -367,24 +380,37 @@ func (s *storage) offlineExpiry(t *refreshToken, now time.Time) time.Time {
 	return expires
 }
 
-// liveRefreshToken returns the refresh token an application presents, or, for one
-// used within refreshGrace, its sign-in's current token. The caller holds s.mu.
-func (s *storage) liveRefreshToken(token string, now time.Time) *refreshToken {
+// liveRefreshToken returns the refresh token an application presents or, for a used
+// one it may retry, its sign-in's current token and the used token's key. A used
+// token it may not retry ends its sign-in. The caller holds s.mu.
+func (s *storage) liveRefreshToken(token string, now time.Time) (*refreshToken, string) {
 	key := secretKey(token)
 	if t, ok := s.refreshTokens[key]; ok {
 		if now.After(t.expires) {
-			return nil
+			return nil, ""
 		}
-		return t
+		return t, ""
 	}
-	if r, ok := s.retired[key]; ok && !now.After(r.until) {
-		for _, t := range s.refreshTokens {
-			if t.handle == r.handle && !now.After(t.expires) {
-				return t
-			}
+	r, ok := s.retired[key]
+	if !ok || now.After(r.until) {
+		return nil, ""
+	}
+	var current *refreshToken
+	for _, t := range s.refreshTokens {
+		if t.handle == r.handle && !now.After(t.expires) {
+			current = t
 		}
 	}
-	return nil
+	if current == nil {
+		return nil, ""
+	}
+	if !r.retried && !now.After(r.graceUntil) && current.key == r.successor {
+		return current, key
+	}
+	s.endSignInLocked(r.handle)
+	s.p.log.Warn().Str("username", current.user.Username).Str("client", current.clientID).
+		Msg("oidc: a used refresh token turned up again, so someone else may have it: its sign-in has ended")
+	return nil, ""
 }
 
 // endSession ends the session a cookie names.
@@ -643,6 +669,7 @@ func (s *storage) CreateAccessAndRefreshTokens(ctx context.Context, req op.Token
 	defer s.mu.Unlock()
 
 	var rt *refreshToken
+	token := randomID()
 	switch r := req.(type) {
 	case *authRequest:
 		if _, ok := s.sessions[r.sessionKey]; !ok {
@@ -666,7 +693,8 @@ func (s *storage) CreateAccessAndRefreshTokens(ctx context.Context, req op.Token
 			rt.expires = r.authTime.Add(s.p.settings.Load().sessionLifetime)
 		}
 	case *refreshToken:
-		if old := s.liveRefreshToken(current, now); old == nil || old != r {
+		old, retry := s.liveRefreshToken(current, now)
+		if old == nil || old != r {
 			// Used up, or ended while the user was being looked up.
 			return "", "", time.Time{}, oidc.ErrInvalidGrant()
 		}
@@ -674,7 +702,17 @@ func (s *storage) CreateAccessAndRefreshTokens(ctx context.Context, req op.Token
 		delete(s.accessTokens, r.accessID)
 		s.db.del(tableRefreshTokens, r.key)
 		s.db.del(tableAccessTokens, r.accessID)
-		s.retired[r.key] = retiredToken{handle: r.handle, until: now.Add(refreshGrace)}
+		successor := secretKey(token)
+		if retry != "" {
+			// The application never got r, so it may not retry it.
+			used := s.retired[retry]
+			used.retried = true
+			s.retired[retry] = used
+			s.retired[r.key] = retiredToken{handle: r.handle, successor: successor, until: now.Add(reuseMemory)}
+		} else {
+			s.retired[r.key] = retiredToken{handle: r.handle, successor: successor,
+				graceUntil: now.Add(refreshGrace), until: now.Add(reuseMemory)}
+		}
 		rt = r
 		rt.user, rt.lastUsed = user, now
 		if rt.offline {
@@ -684,7 +722,6 @@ func (s *storage) CreateAccessAndRefreshTokens(ctx context.Context, req op.Token
 		return "", "", time.Time{}, errNoGrant
 	}
 	at := s.newAccessToken(rt.sessionKey, rt.clientID, user, rt.audience, rt.scopes, rt.offline)
-	token := randomID()
 	rt.key = secretKey(token)
 	rt.accessID = at.id
 	s.refreshTokens[rt.key] = rt
@@ -695,7 +732,7 @@ func (s *storage) CreateAccessAndRefreshTokens(ctx context.Context, req op.Token
 func (s *storage) TokenRequestByRefreshToken(_ context.Context, token string) (op.RefreshTokenRequest, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	rt := s.liveRefreshToken(token, time.Now())
+	rt, _ := s.liveRefreshToken(token, time.Now())
 	if rt == nil {
 		return nil, op.ErrInvalidRefreshToken
 	}
@@ -735,7 +772,7 @@ func (s *storage) RevokeToken(_ context.Context, tokenOrID, _, clientID string) 
 	}
 	t, ok := s.refreshTokens[tokenOrID]
 	if !ok {
-		t = s.liveRefreshToken(tokenOrID, time.Now())
+		t, _ = s.liveRefreshToken(tokenOrID, time.Now())
 	}
 	if t == nil {
 		return nil
