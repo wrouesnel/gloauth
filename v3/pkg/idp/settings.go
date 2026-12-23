@@ -184,7 +184,7 @@ const adminFileHeader = `# Settings changed on gloauth's OIDC admin page, applie
 func saveAdminSettings(path string, a adminSettings) (time.Time, error) {
 	var buf bytes.Buffer
 	buf.WriteString(adminFileHeader)
-	if err := toml.NewEncoder(&buf).Encode(a); err != nil {
+	if err := toml.NewEncoder(&buf).Encode(a); err != nil { // coverage:ignore: adminSettings has only strings, slices and times, which TOML always encodes
 		return time.Time{}, err
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".oidc-admin-*.toml")
@@ -192,18 +192,18 @@ func saveAdminSettings(path string, a adminSettings) (time.Time, error) {
 		return time.Time{}, err
 	}
 	defer os.Remove(tmp.Name())
-	if _, err := tmp.Write(buf.Bytes()); err != nil {
+	if _, err := tmp.Write(buf.Bytes()); err != nil { // coverage:ignore: writing to a temporary file just created fails only on a full disk
 		tmp.Close()
 		return time.Time{}, err
 	}
-	if err := tmp.Close(); err != nil {
+	if err := tmp.Close(); err != nil { // coverage:ignore: closing a temporary file fails only if its data couldn't be flushed, as on a full disk
 		return time.Time{}, err
 	}
 	if err := os.Rename(tmp.Name(), path); err != nil {
 		return time.Time{}, err
 	}
 	info, err := os.Stat(path)
-	if err != nil {
+	if err != nil { // coverage:ignore: the file was just renamed into place; only a concurrent removal fails this
 		return time.Time{}, err
 	}
 	return info.ModTime(), nil
