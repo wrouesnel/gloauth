@@ -51,8 +51,8 @@ CREATE TABLE IF NOT EXISTS users (
 	passbcrypt VARCHAR(64) DEFAULT '',
 	otpsecret VARCHAR(64) DEFAULT '',
 	yubikey VARCHAR(128) DEFAULT '',
-	sshkeys TEXT DEFAULT '',
-	custattr TEXT DEFAULT '{}')
+	sshkeys TEXT DEFAULT (''),
+	custattr TEXT DEFAULT ('{}'))
 `)
 	db.Exec("CREATE UNIQUE INDEX idx_user_name on users(name)")
 	db.Exec("CREATE TABLE IF NOT EXISTS ldapgroups (id INTEGER AUTO_INCREMENT PRIMARY KEY, name VARCHAR(64) NOT NULL, gidnumber INTEGER NOT NULL)")
@@ -66,7 +66,7 @@ CREATE TABLE IF NOT EXISTS users (
 //nolint:errcheck // schema statements are best effort, as they were in the plugin
 func (b MysqlBackend) MigrateSchema(db *sql.DB, checker func(*sql.DB, string, string) bool) {
 	if !checker(db, "users", "sshkeys") {
-		db.Exec("ALTER TABLE users ADD COLUMN sshkeys TEXT DEFAULT ''")
+		db.Exec("ALTER TABLE users ADD COLUMN sshkeys TEXT DEFAULT ('')")
 	}
 	if checker(db, "groups", "name") {
 		db.Exec("DROP TABLE ldapgroups")
