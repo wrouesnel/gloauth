@@ -6,6 +6,7 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"errors"
+	"maps"
 	"slices"
 	"sync"
 	"time"
@@ -260,7 +261,15 @@ func (s *storage) newSession(user *Identity, now time.Time, address, userAgent s
 	defer s.mu.Unlock()
 	s.sessions[sess.key] = sess
 	s.db.put(tableSessions, sess.key, sess.record(), sess.expires)
-	return sess, cookie
+	return sess.copy(), cookie
+}
+
+// copy is a copy of a session for a caller without the lock, which the storage may
+// change under it. The caller holds s.mu.
+func (sess *session) copy() *session {
+	c := *sess
+	c.clients = maps.Clone(sess.clients)
+	return &c
 }
 
 // renewSession restarts the session a cookie names after its user has given their
@@ -276,7 +285,7 @@ func (s *storage) renewSession(cookie string, user *Identity, now time.Time) *se
 	sess.user, sess.authTime, sess.lastSeen = user, now, now
 	sess.expires = now.Add(s.p.settings.Load().sessionLifetime)
 	s.db.put(tableSessions, sess.key, sess.record(), sess.expires)
-	return sess
+	return sess.copy()
 }
 
 // session returns the session a cookie names.
@@ -287,7 +296,7 @@ func (s *storage) session(cookie string, now time.Time) *session {
 	if !ok || now.After(sess.expires) {
 		return nil
 	}
-	return sess
+	return sess.copy()
 }
 
 // endSessions ends the sessions match selects, and the tokens issued through them,
