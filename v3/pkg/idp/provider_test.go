@@ -359,6 +359,16 @@ func TestRedirectPolicy(t *testing.T) {
 		{testApp, "https://other.example.test/cb", false},
 		{testApp, "https://app.example.test.evil.org/cb", false},
 		{testApp, "https://app.example.test@evil.org/cb", false},
+		// A port that isn't a number would really be a user name for another host.
+		{testApp, "https://app.example.test:x@evil.org/cb", false},
+		{testApp, "https://app.example.test:443@evil.org/cb", false},
+		{testApp, "https://app.example.test:@evil.org/cb", false},
+		{testApp, "https://app.example.test:/cb", false},
+		{testApp, "https://app.example.test:99999/cb", false},
+		// Fragments aren't allowed in redirect URIs.
+		{testApp, "https://app.example.test/cb#frag", false},
+		// The provider's own host isn't an application.
+		{"auth.example.test", "https://auth.example.test/cb", false},
 		// ...over HTTPS...
 		{testApp, "http://app.example.test/cb", false},
 		// ...and only under a trusted domain.
@@ -458,5 +468,36 @@ func TestKeysPersist(t *testing.T) {
 	}
 	if a.signingID != b.signingID || string(a.secretKey) != string(b.secretKey) {
 		t.Fatal("keys changed between loads")
+	}
+}
+
+func TestPostLogoutRedirects(t *testing.T) {
+	h := newHarness(t, config.OIDC{Clients: []config.OIDCClient{
+		{ID: "fixed.example.test", RedirectURIs: []string{"https://fixed.example.test/signed-out"}},
+	}})
+	for _, tc := range []struct {
+		clientID, redirect string
+		ok                 bool
+	}{
+		{testApp, "https://app.example.test/", true},
+		{testApp, "https://app.example.test/a/b/c", true},
+		{testApp, "https://app.example.test:8443/a", true},
+		{"fixed.example.test", "https://fixed.example.test/signed-out", true},
+		{"fixed.example.test", "https://fixed.example.test/other", false},
+		{testApp, "https://other.example.test/", false},
+		{testApp, "https://app.example.test:x@evil.org/a", false},
+		{testApp, "https://app.example.test:@evil.org/a", false},
+		{testApp, "http://app.example.test/a", false},
+	} {
+		q := url.Values{"client_id": {tc.clientID}, "post_logout_redirect_uri": {tc.redirect}, "state": {"s"}}
+		resp, _ := h.get("/end_session?" + q.Encode())
+		loc := resp.Header.Get("Location")
+		got := resp.StatusCode == http.StatusFound && strings.HasPrefix(loc, tc.redirect)
+		if got != tc.ok {
+			t.Errorf("client %q post-logout redirect %q: got %d to %q, want allowed=%v", tc.clientID, tc.redirect, resp.StatusCode, loc, tc.ok)
+		}
+		if strings.Contains(loc, "evil") {
+			t.Errorf("client %q post-logout redirect %q: sent the browser to %q", tc.clientID, tc.redirect, loc)
+		}
 	}
 }
