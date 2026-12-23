@@ -26,6 +26,7 @@ gloauth is developed as its own software rather than to contribute back to GLAut
 gloauth 3.0.0 is the release that renamed this fork from glauth. What changed:
 
 - The binary is `gloauth`, the container image `ghcr.io/wrouesnel/gloauth` and its entrypoint `/bin/gloauth`. The Go module is `github.com/wrouesnel/gloauth/v3`.
+- OIDC applications without a secret must use PKCE (S256). Give one that can't a secret on the admin page, or use `clientSecrets = "derived"`.
 - The `unix` and `pam` backends hide accounts below uid 1000, root among them, unless `minUIDNumber` is set; `minUIDNumber = -1` serves every account, as before.
 
 What still works as before, so a deployment only needs the new binary:
@@ -46,6 +47,7 @@ Applications under the domain don't need registering. To connect one, give it:
 - **Issuer:** `https://auth.example.com`. The application finds every endpoint from there.
 - **Client ID:** the application's own host name, such as `grafana.example.com`. Tokens are only ever sent back to that host, over HTTPS, on any path or port.
 - **Client secret:** anything, unless `clientSecrets = "derived"` (see below).
+- **PKCE:** on, with S256. An application without a secret, configured or derived, must use it, so that a code that leaks can't be redeemed by whoever finds it. One that can't do PKCE needs a secret: set up on the admin page, or with `clientSecrets = "derived"`.
 - **Scopes:** `openid profile email groups`. Add `offline_access` if the application wants refresh tokens (see [Long-lived sign-ins](#long-lived-sign-ins)).
 
 Tokens and userinfo carry `sub` and `preferred_username` (the user name), `name`, `given_name`, `family_name`, `email` (marked verified) and `groups`, which lists the user's group names. Most applications can map an admin role from `groups`.

@@ -38,6 +38,8 @@ type client struct {
 	patterns []string
 	groups   []string
 	loginURL func(string) string
+	// public is true for a client without a secret, which must use PKCE.
+	public bool
 	// allowed are the redirect URIs of the request being handled that this client
 	// may use: zitadel only accepts listed URIs.
 	allowed []string
@@ -58,6 +60,7 @@ func (p *Provider) lookupClient(id string) (*client, error) {
 			patterns:     c.redirectURIs,
 			groups:       c.groups,
 			loginURL:     p.loginURL,
+			public:       c.secret == "" && c.secretSHA256 == "" && p.cfg.ClientSecrets != secretsDerived,
 		}, nil
 	}
 	// An implicit client's ID is its host name in lower case, and isn't another case of
@@ -66,7 +69,7 @@ func (p *Provider) lookupClient(id string) (*client, error) {
 		host == strings.ToLower(p.issuer.Hostname()) {
 		return nil, errUnknownClient
 	}
-	return &client{id: id, name: host, host: host, loginURL: p.loginURL}, nil
+	return &client{id: id, name: host, host: host, loginURL: p.loginURL, public: p.cfg.ClientSecrets != secretsDerived}, nil
 }
 
 // requestClient is lookupClient for zitadel, which checks a request's redirect URIs
@@ -236,9 +239,14 @@ func (c *client) RedirectURIs() []string              { return c.allowed }
 func (c *client) PostLogoutRedirectURIs() []string    { return c.allowed }
 func (c *client) ApplicationType() op.ApplicationType { return op.ApplicationTypeWeb }
 
-// AuthMethod is basic, which also covers secrets sent in the form body and, while
-// secrets aren't checked, public clients that send none.
-func (c *client) AuthMethod() oidc.AuthMethod { return oidc.AuthMethodBasic }
+// AuthMethod is basic, which also covers secrets sent in the form body, or none for
+// a client without a secret, which zitadel then requires to use PKCE.
+func (c *client) AuthMethod() oidc.AuthMethod {
+	if c.public {
+		return oidc.AuthMethodNone
+	}
+	return oidc.AuthMethodBasic
+}
 func (c *client) ResponseTypes() []oidc.ResponseType {
 	return []oidc.ResponseType{oidc.ResponseTypeCode}
 }

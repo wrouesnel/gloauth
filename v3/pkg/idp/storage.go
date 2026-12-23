@@ -544,6 +544,11 @@ func (s *storage) authRequest(id string) (*authRequest, error) {
 var _ op.Storage = (*storage)(nil)
 
 func (s *storage) CreateAuthRequest(ctx context.Context, req *oidc.AuthRequest, _ string) (op.AuthRequest, error) {
+	if req.CodeChallenge == "" {
+		if c, err := s.p.lookupClient(req.ClientID); err == nil && c.public {
+			return nil, oidc.ErrInvalidRequest().WithDescription("this application has no secret, so it must use PKCE (an S256 code_challenge)")
+		}
+	}
 	browser, _ := ctx.Value(browserKey{}).(string)
 	r := &authRequest{
 		id:           randomID(),
