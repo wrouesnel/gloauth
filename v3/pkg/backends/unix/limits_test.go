@@ -21,7 +21,7 @@ func TestLongPasswordRefusedQuickly(t *testing.T) {
 		}
 	}
 	// Passwords up to the limit still work.
-	if err := verifyPassword(hashSHA512, strings.Repeat("y", 1024)); err == nil {
+	if err := verifyPassword(hashSHA512, strings.Repeat("y", maxPasswordLength)); err == nil {
 		t.Error("a wrong password at the limit was accepted")
 	}
 }

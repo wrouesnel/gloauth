@@ -13,6 +13,10 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
+// maxPasswordLength is the longest password checked. SHA-crypt's cost grows with the
+// square of the password's length, so longer ones are refused without hashing.
+const maxPasswordLength = 1024
+
 var (
 	errNoPassword      = errors.New("account has no usable password")
 	errUnsupportedHash = errors.New("unsupported password hash scheme")
@@ -26,7 +30,7 @@ func verifyPassword(hash, password string) error {
 	if hash == "" || strings.HasPrefix(hash, "!") || strings.HasPrefix(hash, "*") {
 		return errNoPassword
 	}
-	if password == "" {
+	if password == "" || len(password) > maxPasswordLength {
 		return errMismatch
 	}
 
