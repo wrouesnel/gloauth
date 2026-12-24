@@ -62,3 +62,19 @@ func TestRefreshTokenInfoForReplacedToken(t *testing.T) {
 		t.Fatalf("GetRefreshTokenInfo for the replaced token: %q %q, want alice and the current token's key", user, id)
 	}
 }
+
+// When another application tries to revoke a refresh token, GetRefreshTokenInfo
+// names it anyway, so that RevokeToken refuses it for the wrong client. Saying the
+// token is unknown sends zitadel to try it as an encrypted access token, which now
+// and then "decrypts" to a junk ID and answers 200, so TestRevocation was flaky.
+func TestRefreshTokenInfoForAnotherClient(t *testing.T) {
+	h := newHarness(t, config.OIDC{})
+	refresh := h.signInTo(testApp, "alice").RefreshToken
+	_, id, err := h.p.store.GetRefreshTokenInfo(context.Background(), "other.example.test", refresh)
+	if err != nil || id != secretKey(refresh) {
+		t.Fatalf("GetRefreshTokenInfo for another client: %q %v, want the token's key", id, err)
+	}
+	if err := h.p.store.RevokeToken(context.Background(), id, "alice", "other.example.test"); err == nil {
+		t.Fatal("another client revoked the refresh token")
+	}
+}
