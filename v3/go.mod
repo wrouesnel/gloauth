@@ -86,4 +86,4 @@ require (
 	modernc.org/memory v1.12.1 // indirect
 )
 
-replace github.com/glauth/ldap => github.com/wrouesnel/go.ldap v0.0.0-20261223214226-9b79fc6e0777
+replace github.com/glauth/ldap => github.com/wrouesnel/go.ldap v0.0.0-20261224020235-ab80d278eb4c
