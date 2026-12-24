@@ -137,6 +137,7 @@ var toolsBinDir = normalizePath(path.Join(curDir, constToolBinDir))
 var gitHookDir = normalizePath(path.Join(curDir, constGitHookDir))
 var binDir = normalizePath(path.Join(curDir, constBinDir))
 var releaseDir = normalizePath(path.Join(curDir, constReleaseDir))
+
 // moduleDir holds the gloauth Go module. Go commands for the module run there.
 var moduleDir = normalizePath(path.Join(curDir, constModuleDir))
 
@@ -242,6 +243,19 @@ var goCmds = map[string]string{
 // goBuildTags are extra build tags from GO_BUILD_TAGS, e.g. "pam" for the cgo PAM
 // backend.
 var goBuildTags = os.Getenv("GO_BUILD_TAGS")
+
+// testRace runs the tests with the race detector, when TEST_RACE=1. It needs cgo,
+// which the tests then build with, and atomic coverage counts.
+var testRace = os.Getenv("TEST_RACE") == "1"
+
+// coverMode is the coverage mode of the tests and the binary they run, which must
+// agree for their profiles to merge.
+func coverMode() string {
+	if testRace {
+		return "atomic"
+	}
+	return "count"
+}
 
 // cgoEnabled is "1" only when a build tag needs cgo: the default build is cgo-free.
 var cgoEnabled = func() string {
@@ -844,8 +858,13 @@ func Test() error {
 	for _, pkg := range goPkgs() {
 		coverProfile := path.Join(coverageDir,
 			fmt.Sprintf("%s%s", strings.ReplaceAll(pkg, "/", "-"), ".out"))
-		args := []string{"test", "-v", "-tags", goBuildTags, "-covermode", "count",
+		args := []string{"test", "-v", "-tags", goBuildTags, "-covermode", coverMode(),
 			fmt.Sprintf("-coverprofile=%s", coverProfile)}
+		testCgo := cgoEnabled
+		if testRace {
+			args = append(args, "-race")
+			testCgo = "1"
+		}
 		if pkg == modulePath() {
 			// The integration tests run the binary, which go test can't see
 			// change, and must run for it to write its coverage: never use
@@ -853,7 +872,7 @@ func Test() error {
 			args = append(args, "-count=1")
 		}
 		testErr := goCmd(map[string]string{
-			"CGO_ENABLED":             cgoEnabled,
+			"CGO_ENABLED":             testCgo,
 			"GLOAUTH_TEST_BINARY":     coverBin,
 			"GLOAUTH_TEST_GOCOVERDIR": coverData,
 		}, append(args, pkg)...)
@@ -889,7 +908,7 @@ func coverBinary() (string, error) {
 	}
 	fmt.Println("Building", bin)
 	return bin, goCmd(map[string]string{"CGO_ENABLED": cgoEnabled},
-		"build", "-cover", "-covermode", "count", "-tags", goBuildTags, "-ldflags", ldflags,
+		"build", "-cover", "-covermode", coverMode(), "-tags", goBuildTags, "-ldflags", ldflags,
 		"-o", bin, goCmds["gloauth"])
 }
 
@@ -912,7 +931,7 @@ func Coverage() error {
 //
 //nolint:unparam
 func All() error {
-	mg.SerialDeps(Style, Lint, Vulncheck, Test, Coverage, ReleaseAll)
+	mg.SerialDeps(Style, Lint, Vulncheck, Test, CoverageCheck, ReleaseAll)
 	return nil
 }
 

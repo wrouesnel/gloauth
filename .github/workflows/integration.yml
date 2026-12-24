@@ -89,16 +89,23 @@ jobs:
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      # The integration tests drive the server with ldapsearch.
-      - name: Install LDAP tools
-        run: sudo apt-get -qq update && sudo apt-get install -y ldap-utils
+      # The integration tests drive the server with ldapsearch, and the pam
+      # backend's tests need libpam and its standard modules.
+      - name: Install LDAP tools and libpam
+        run: sudo apt-get -qq update && sudo apt-get install -y ldap-utils libpam0g-dev
+      # With the pam backend built in, so its code is tested and counted too, and
+      # the race detector on. The release build, without cgo, is the build job's.
       - name: Test
         run: go run mage.go test
         env:
+          GO_BUILD_TAGS: pam
+          TEST_RACE: "1"
           GLOAUTH_TEST_MYSQL_DSN: gloauth:gloauth@tcp(127.0.0.1:3306)/gloauth
           GLOAUTH_TEST_POSTGRES_DSN: postgres://gloauth:gloauth@127.0.0.1:5432/gloauth?sslmode=disable
-      - name: Merge Coverage Files
-        run: go run mage.go coverage
+      # Every statement must be covered (coverage:ignore marks the few that
+      # can't be reached).
+      - name: Check coverage
+        run: go run mage.go coverageCheck
 
   build:
     runs-on: ubuntu-latest

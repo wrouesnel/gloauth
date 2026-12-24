@@ -35,7 +35,17 @@ Run all build commands from the repository root. `go run mage.go -l` lists every
 debt inherited from upstream doesn't fail CI. Upstream code merged in later is new
 to it, so fix what lint reports in it, or move `lintBaseRev` to the merge.
 
-CI runs `style`, `lint`, `test` and `binary`, all of which must pass.
+CI runs `style`, `lint`, `vulncheck`, `test`, `coverageCheck` and `binary`, all of
+which must pass. CI's tests build in the `pam` backend and run with the race
+detector (`GO_BUILD_TAGS=pam TEST_RACE=1`), and the mysql and postgres tests use
+live servers named by `GLOAUTH_TEST_MYSQL_DSN` and `GLOAUTH_TEST_POSTGRES_DSN`,
+skipping without them.
+
+Every statement must be covered by tests: `go run mage.go coverageCheck` fails
+otherwise. A block that truly can't be reached gets a `// coverage:ignore: <reason>`
+comment on its first line or the brace line above it. Every bug fix is tested
+break-fix: first a commit with a test that fails on the current code, quoting the
+failure, then a commit with the fix.
 
 ## Releases and versions
 
