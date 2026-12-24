@@ -771,12 +771,14 @@ func (s *storage) TerminateSession(_ context.Context, userID, clientID string) e
 	return nil
 }
 
-func (s *storage) GetRefreshTokenInfo(_ context.Context, clientID, token string) (string, string, error) {
+func (s *storage) GetRefreshTokenInfo(_ context.Context, _, token string) (string, string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	// A replaced token still usable for a lost reply names its sign-in's current one.
+	// Another client's token is named too: RevokeToken refuses it for the wrong
+	// client, where saying it's unknown would leave zitadel guessing.
 	rt, _ := s.liveRefreshToken(token, time.Now())
-	if rt == nil || rt.clientID != clientID {
+	if rt == nil {
 		return "", "", op.ErrInvalidRefreshToken
 	}
 	return rt.user.Username, rt.key, nil
