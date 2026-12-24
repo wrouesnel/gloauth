@@ -386,16 +386,21 @@ syslog = true
 		code, _ := httpGet(http.DefaultClient, "auth.example.com", "http://"+oidcAddr+"/.well-known/openid-configuration")
 		return code == http.StatusOK
 	})
-	for _, want := range []string{"Debugging enabled", "Syslog enabled", "Web API enabled"} {
-		if !strings.Contains(p.out.String(), want) {
-			t.Errorf("output lacks %q", want)
+	// With a system log to write to, as on CI's runners, gloauth logs there and
+	// not to its output, so its messages can only be checked without one.
+	toOutput := strings.Contains(p.out.String(), "Unable to write to syslog")
+	if toOutput {
+		for _, want := range []string{"Debugging enabled", "Syslog enabled", "Web API enabled"} {
+			if !strings.Contains(p.out.String(), want) {
+				t.Errorf("output lacks %q", want)
+			}
 		}
 	}
 
 	if code := p.stop(t, os.Interrupt); code != 0 {
 		t.Errorf("exit status after SIGINT = %d, want 0", code)
 	}
-	if !strings.Contains(p.out.String(), "AP exit") {
+	if toOutput && !strings.Contains(p.out.String(), "AP exit") {
 		t.Error("gloauth didn't say it was exiting")
 	}
 }
