@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/url"
@@ -44,7 +45,17 @@ type ldapHandler struct {
 
 	monitor monitoring.MonitorInterface
 	tracer  trace.Tracer
+
+	// exit ends the process when the configuration can't be used, and pingEvery is how
+	// often its servers are checked: ldapExit and ldapPingEvery, which tests change.
+	exit      func(code int)
+	pingEvery time.Duration
 }
+
+var (
+	ldapExit      = os.Exit
+	ldapPingEvery = 60 * time.Second
+)
 
 // global lock for ldapHandler sessions & servers manipulation.
 var ldaplock sync.Mutex
@@ -73,21 +84,23 @@ func NewLdapHandler(opts ...Option) Handler {
 	options := newOptions(opts...)
 
 	handler := ldapHandler{ // set non-zero-value defaults here
-		backend:  options.Backend,
-		handlers: options.Handlers,
-		sessions: make(map[string]ldapSession),
-		doPing:   make(chan bool),
-		log:      options.Logger,
-		helper:   options.Helper,
-		lock:     &ldaplock,
-		attm:     ldapattributematcher,
-		monitor:  options.Monitor,
-		tracer:   options.Tracer,
+		backend:   options.Backend,
+		handlers:  options.Handlers,
+		sessions:  make(map[string]ldapSession),
+		doPing:    make(chan bool),
+		log:       options.Logger,
+		helper:    options.Helper,
+		lock:      &ldaplock,
+		attm:      ldapattributematcher,
+		monitor:   options.Monitor,
+		tracer:    options.Tracer,
+		exit:      ldapExit,
+		pingEvery: ldapPingEvery,
 	}
 	chain, err := augment.New(handler.backend)
 	if err != nil {
 		handler.log.Error().Err(err).Msg("could not configure the backend's augmenters")
-		os.Exit(1)
+		handler.exit(1)
 	}
 	handler.augment = chain
 	// parse LDAP URLs
@@ -95,7 +108,7 @@ func NewLdapHandler(opts ...Option) Handler {
 		l, err := parseURL(ldapurl)
 		if err != nil {
 			handler.log.Error().Err(err).Msg("could not parse url")
-			os.Exit(1)
+			handler.exit(1)
 		}
 		handler.servers = append(handler.servers, l)
 	}
@@ -259,6 +272,12 @@ func (h ldapHandler) Search(boundDN string, searchReq ldap.SearchRequest, conn n
 	*/
 	sr, err := s.ldap.Search(search)
 	h.log.Debug().Interface("result", sr).Msg("Backend Search result")
+	if sr == nil {
+		// the search failed outright: the connection, or encoding the request
+		h.log.Debug().Err(err).Msg("search Err")
+		stats.Frontend.Add("search_errors", 1)
+		return ldap.ServerSearchResult{ResultCode: searchErrorCode(err)}, err
+	}
 
 	if !wantAttributes {
 		h.log.Debug().Str("type", "No attributes").Msg("AP: Search Info")
@@ -302,6 +321,10 @@ func (h ldapHandler) Search(boundDN string, searchReq ldap.SearchRequest, conn n
 
 	for _, filter := range filters {
 		attbits := h.attm.FindStringSubmatch(filter)
+		if attbits == nil {
+			// not attribute=value, as in an ordering or extensible match
+			continue
+		}
 		for _, entry := range sr.Entries {
 			foundattname := false
 			for _, attribute := range entry.Attributes {
@@ -338,15 +361,24 @@ func (h ldapHandler) Search(boundDN string, searchReq ldap.SearchRequest, conn n
 	}
 	h.log.Debug().Interface("result", ssr).Msg("Frontend Search result")
 	if err != nil {
-		e := err.(*ldap.Error)
 		h.log.Debug().Err(err).Msg("search Err")
 		stats.Frontend.Add("search_errors", 1)
-		ssr.ResultCode = ldap.LDAPResultCode(e.ResultCode)
+		ssr.ResultCode = searchErrorCode(err)
 		return ssr, err
 	}
 	stats.Frontend.Add("search_successes", 1)
 	h.log.Debug().Str("filter", search.Filter).Int("numentries", len(ssr.Entries)).Msg("AP: Search OK")
 	return ssr, nil
+}
+
+// searchErrorCode is the result code to answer a failed search with: the
+// directory's, or an operations error for a failure of our own.
+func searchErrorCode(err error) ldap.LDAPResultCode {
+	var e *ldap.Error
+	if errors.As(err, &e) {
+		return ldap.LDAPResultCode(e.ResultCode)
+	}
+	return ldap.LDAPResultOperationsError
 }
 
 func (h ldapHandler) buildReqAttributesList(ctx context.Context, filter string, filters []string) []string {
@@ -437,39 +469,33 @@ func (h ldapHandler) Close(boundDn string, conn net.Conn) error {
 	conn.Close() // close connection to the server when then client is closed
 	h.lock.Lock()
 	defer h.lock.Unlock()
-	delete(h.sessions, connID(conn))
+	id := connID(conn)
+	if s, ok := h.sessions[id]; ok {
+		s.ldap.Close() // and the directory connection opened for it
+		delete(h.sessions, id)
+	}
 	stats.Frontend.Add("closes", 1)
 	stats.Backend.Add("closes", 1)
 	return nil
 }
 
 // monitorServers tests server connectivity before listening, then keeps it updated.
+// While no server is healthy, the backend's requests fail, and it carries on
+// checking until one is back.
 func (h *ldapHandler) monitorServers() {
-	err := h.ping()
-	if err != nil {
+	if err := h.ping(); err != nil {
 		h.log.Error().Err(err).Msg("could not ping server")
-		os.Exit(1)
-		// TODO return error
 	}
 	go func() {
 		for {
 			select {
 			case <-h.doPing:
 				h.log.Warn().Msg("doPing requested due to server failure")
-				err = h.ping()
-				if err != nil {
-					h.log.Error().Err(err).Msg("could not ping server")
-					os.Exit(1)
-					// TODO return error
-				}
-			case <-time.NewTimer(60 * time.Second).C:
+			case <-time.NewTimer(h.pingEvery).C:
 				h.log.Warn().Msg("doPing after timeout")
-				err = h.ping()
-				if err != nil {
-					h.log.Error().Err(err).Msg("could not ping server")
-					os.Exit(1)
-					// TODO return error
-				}
+			}
+			if err := h.ping(); err != nil {
+				h.log.Error().Err(err).Msg("could not ping server")
 			}
 		}
 	}()
@@ -518,19 +544,20 @@ func (h ldapHandler) ping() error {
 		var err error
 		dest := fmt.Sprintf("%s:%d", s.Hostname, s.Port)
 		start := time.Now()
-		if h.servers[0].Scheme == "ldaps" {
+		switch s.Scheme {
+		case "ldaps":
 			tlsCfg := &tls.Config{}
 			if h.backend.Insecure {
 				tlsCfg.InsecureSkipVerify = true
 			}
 			l, err = ldap.DialTLS("tcp", dest, tlsCfg)
-		} else if h.servers[0].Scheme == "ldap" {
+		case "ldap":
 			l, err = ldap.Dial("tcp", dest)
 		}
 		elapsed := time.Since(start)
 		h.lock.Lock()
 		if err != nil || l == nil {
-			h.log.Fatal().Str("hostname", s.Hostname).Int("port", s.Port).Err(err).Msg("server ping failed")
+			h.log.Error().Str("hostname", s.Hostname).Int("port", s.Port).Err(err).Msg("server ping failed")
 			h.servers[k].Ping = 0
 			h.servers[k].Status = Down
 		} else {
@@ -544,7 +571,7 @@ func (h ldapHandler) ping() error {
 	h.log.Debug().Interface("servers", h.servers).Msg("Server health")
 	b, err := json.Marshal(h.servers)
 	if err != nil {
-		h.log.Fatal().Err(err).Msg("error encoding tail data")
+		h.log.Fatal().Err(err).Msg("error encoding tail data") // coverage:ignore: a slice of plain structs always marshals
 	}
 	stats.Backend.Set("servers", stats.Stringer(string(b)))
 	if healthy == false {
@@ -557,9 +584,11 @@ func (h ldapHandler) getBestServer() (ldapBackend, error) {
 	favorite := ldapBackend{}
 	forever, err := time.ParseDuration("30m")
 	if err != nil {
-		return ldapBackend{}, err
+		return ldapBackend{}, err // coverage:ignore: "30m" is a constant, valid duration
 	}
 	bestping := forever
+	h.lock.Lock()
+	defer h.lock.Unlock()
 	for _, s := range h.servers {
 		if s.Status == Up && s.Ping < bestping {
 			favorite = s

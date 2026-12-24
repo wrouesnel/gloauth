@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -219,6 +220,7 @@ func (l LDAPOpsHelper) Bind(ctx context.Context, h LDAPOpsHandler, bindDN, bindS
 	// Then ensure the OTP is valid before checking
 	if !validotp {
 		h.GetLog().Info().Str("binddn", bindDN).Str("src", conn.RemoteAddr().String()).Msg("invalid OTP token")
+		l.maybePutInTimeout(ctx, h, conn, true)
 		return ldap.LDAPResultInvalidCredentials, nil
 	}
 
@@ -327,9 +329,9 @@ func (l LDAPOpsHelper) Search(ctx context.Context, h LDAPOpsHandler, bindDN stri
 
 	// But first, let's only allow legal searches
 	if !strings.HasSuffix(bindDN, fmt.Sprintf(",%s", baseDN)) {
-		return ldap.ServerSearchResult{ResultCode: ldap.LDAPResultInsufficientAccessRights}, fmt.Errorf("Search Error: BindDN %s not in our BaseDN %s", bindDN, h.GetBackend().BaseDN)
+		return ldap.ServerSearchResult{ResultCode: ldap.LDAPResultInsufficientAccessRights}, fmt.Errorf("Search Error: BindDN %s not in our BaseDN %s", bindDN, h.GetBackend().BaseDN) // coverage:ignore: searchCheckBindDN only returns bind DNs under baseDN
 	}
-	if !strings.HasSuffix(searchBaseDN, h.GetBackend().BaseDN) {
+	if !strings.HasSuffix(searchBaseDN, baseDN) {
 		return ldap.ServerSearchResult{ResultCode: ldap.LDAPResultInsufficientAccessRights}, fmt.Errorf("Search Error: search BaseDN %s is not in our BaseDN %s", searchBaseDN, h.GetBackend().BaseDN)
 	}
 	// Unless globally ignored, a user needs a search capability for the requested
@@ -347,21 +349,31 @@ func (l LDAPOpsHelper) Search(ctx context.Context, h LDAPOpsHandler, bindDN stri
 	return ldap.ServerSearchResult{Entries: entries, Referrals: []string{}, Controls: []ldap.Control{}, ResultCode: ldap.LDAPResultSuccess}, nil
 }
 
+// errBackendListing fails a search when the backend can't list its users or groups:
+// answering with fewer entries would tell clients that users don't exist.
+var errBackendListing = errors.New("search error: the backend could not list the directory")
+
 // searchTree finds the entries of the directory tree for a search below our BaseDN.
 func (l LDAPOpsHelper) searchTree(ctx context.Context, h LDAPOpsHandler, baseDN string, searchBaseDN string, searchReq ldap.SearchRequest) ([]*ldap.Entry, ldap.LDAPResultCode, error) {
 	switch entries, ldapcode := l.searchMaybeTopLevelNodes(ctx, h, baseDN, searchBaseDN, searchReq); ldapcode {
 	case ldap.LDAPResultSuccess:
 		return entries, ldapcode, nil
+	case ldap.LDAPResultOperationsError:
+		return nil, ldapcode, errBackendListing
 	}
 
 	switch entries, ldapcode := l.searchMaybeTopLevelGroupsNode(ctx, h, baseDN, searchBaseDN, searchReq); ldapcode {
 	case ldap.LDAPResultSuccess:
 		return entries, ldapcode, nil
+	case ldap.LDAPResultOperationsError:
+		return nil, ldapcode, errBackendListing
 	}
 
 	switch entries, ldapcode := l.searchMaybeTopLevelUsersNode(ctx, h, baseDN, searchBaseDN, searchReq); ldapcode {
 	case ldap.LDAPResultSuccess:
 		return entries, ldapcode, nil
+	case ldap.LDAPResultOperationsError:
+		return nil, ldapcode, errBackendListing
 	}
 
 	filterEntity, err := ldap.GetFilterObjectClass(searchReq.Filter)
@@ -372,6 +384,8 @@ func (l LDAPOpsHelper) searchTree(ctx context.Context, h LDAPOpsHandler, baseDN 
 	switch entries, ldapcode := l.searchMaybePosixGroups(ctx, h, baseDN, searchBaseDN, searchReq, filterEntity); ldapcode {
 	case ldap.LDAPResultSuccess:
 		return entries, ldapcode, nil
+	case ldap.LDAPResultOperationsError:
+		return nil, ldapcode, errBackendListing
 	}
 
 	switch entries, ldapcode := l.searchMaybePosixAccounts(ctx, h, baseDN, searchBaseDN, searchReq, filterEntity); ldapcode {
@@ -379,6 +393,8 @@ func (l LDAPOpsHelper) searchTree(ctx context.Context, h LDAPOpsHandler, baseDN 
 		stats.Frontend.Add("search_successes", 1)
 		h.GetLog().Info().Str("filter", searchReq.Filter).Msg("AP: Search OK")
 		return entries, ldapcode, nil
+	case ldap.LDAPResultOperationsError:
+		return nil, ldapcode, errBackendListing
 	}
 
 	// So, this should be an ERROR condition! Right..?
@@ -665,7 +681,7 @@ func (l LDAPOpsHelper) searchMaybePosixAccounts(ctx context.Context, h LDAPOpsHa
 	// Filter out entries, that are not in the search base dn
 	entries := []*ldap.Entry{}
 	for _, e := range unscopedEntries {
-		if strings.HasSuffix(e.DN, searchBaseDN) {
+		if strings.HasSuffix(strings.ToLower(e.DN), searchBaseDN) {
 			entries = append(entries, e)
 		}
 	}
@@ -716,7 +732,7 @@ func (l LDAPOpsHelper) topLevelUsersNode(ctx context.Context, searchBaseDN strin
 func (l LDAPOpsHelper) preFilterEntries(ctx context.Context, searchBaseDN string, entries []*ldap.Entry) (resultentries []*ldap.Entry) {
 	filteredEntries := []*ldap.Entry{}
 	for _, entry := range entries {
-		if strings.HasSuffix(entry.DN, searchBaseDN) {
+		if strings.HasSuffix(strings.ToLower(entry.DN), searchBaseDN) {
 			filteredEntries = append(filteredEntries, entry)
 		}
 	}
