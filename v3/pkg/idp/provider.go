@@ -269,6 +269,13 @@ func (p *Provider) secureCookies() bool {
 	return p.issuer.Scheme == "https"
 }
 
+// formPostHandlerHash allows the one inline script the provider serves: the
+// onload="javascript:document.forms[0].submit()" of zitadel's response_mode=form_post
+// page, which posts the code to the application. Blocked, it leaves users on a
+// blank page after signing in. 'unsafe-hashes' allows only handlers whose hash is
+// listed, so nothing else inline runs.
+const formPostHandlerHash = "'sha256-FRuPMoCm2v334i+3oP3jLBT4RnmwV1pycDQaxVXK4MY='"
+
 func securityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
@@ -278,7 +285,8 @@ func securityHeaders(next http.Handler) http.Handler {
 		// site's. same-origin still sends nothing to other sites.
 		h.Set("Referrer-Policy", "same-origin")
 		h.Set("X-Frame-Options", "DENY")
-		h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'")
+		h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-hashes' "+formPostHandlerHash+
+			"; img-src 'self' data:; frame-ancestors 'none'")
 		next.ServeHTTP(w, r)
 	})
 }
