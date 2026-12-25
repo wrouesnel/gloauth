@@ -51,3 +51,4 @@ config/*.cfg
 # Symlink to the current platform's binary made by `go run mage.go binary`
 /glauth
 /gloauth
+/e2e/browser/node_modules/

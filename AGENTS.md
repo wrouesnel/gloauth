@@ -27,6 +27,12 @@ Run all build commands from the repository root. `go run mage.go -l` lists every
   (`bin/cover/gloauth`), and stop it with SIGTERM so it writes its coverage, which
   `.coverage/gloauth-binary.out` holds beside the packages' profiles. `go run mage.go
   coverage` merges them.
+* `go run mage.go browserTest` - sign in to the OIDC provider with real Chromium and
+  Firefox (Playwright, `e2e/browser/signin.mjs`). Go's test client sends no Origin or
+  Sec-Fetch-* headers, ignores SameSite and runs no page scripts, so only this catches
+  forms refused by browsers, cookies they leave off, or scripts the CSP blocks. It needs
+  Node.js and Playwright's browsers: run it in `mcr.microsoft.com/playwright` (the
+  version in `e2e/browser/package.json`) with Go available and `--network host`.
 * `go run mage.go lint` - run golangci-lint (configured by `.golangci.yml`).
 * `go run mage.go style` - check formatting. `go run mage.go fmt` fixes it.
 
@@ -35,8 +41,9 @@ Run all build commands from the repository root. `go run mage.go -l` lists every
 debt inherited from upstream doesn't fail CI. Upstream code merged in later is new
 to it, so fix what lint reports in it, or move `lintBaseRev` to the merge.
 
-CI runs `style`, `lint`, `vulncheck`, `test`, `coverageCheck` and `binary`, all of
-which must pass. CI's tests build in the `pam` backend and run with the race
+CI runs `style`, `lint`, `vulncheck`, `test`, `coverageCheck`, `browserTest` and
+`binary`, all of which must pass. `coverageCheck` checks the profiles `test` wrote, so
+run `test` first. CI's tests build in the `pam` backend and run with the race
 detector (`GO_BUILD_TAGS=pam TEST_RACE=1`), and the mysql and postgres tests use
 live servers named by `GLOAUTH_TEST_MYSQL_DSN` and `GLOAUTH_TEST_POSTGRES_DSN`,
 skipping without them.

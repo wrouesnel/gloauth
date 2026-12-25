@@ -9,3 +9,4 @@
 /.node.tmp/
 /web/node_modules/
 /web/dist/
+/e2e/browser/node_modules/

@@ -1,0 +1,12 @@
+{
+  "name": "gloauth-browser-tests",
+  "private": true,
+  "type": "module",
+  "description": "Signs in to gloauth's OpenID Connect provider with real browsers",
+  "scripts": {
+    "test": "node signin.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
+  }
+}
