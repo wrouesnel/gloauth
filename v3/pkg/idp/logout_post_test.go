@@ -43,3 +43,12 @@ func TestEndSessionPostFromAnotherSite(t *testing.T) {
 		t.Errorf("after signing out, the next sign-in got %d, want the sign-in form: the browser's session outlasted it", resp.StatusCode)
 	}
 }
+
+func TestEndSessionPostUnparseable(t *testing.T) {
+	h := newHarness(t, config.OIDC{})
+	req, _ := http.NewRequest(http.MethodPost, h.url("/end_session"), strings.NewReader("id_token_hint=%zz"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	if resp, body := h.do(req); resp.StatusCode != http.StatusBadRequest || !strings.Contains(body, "bad form") {
+		t.Errorf("unparseable end_session POST: %d %s", resp.StatusCode, body)
+	}
+}

@@ -368,8 +368,21 @@ func (p *Provider) loggedOut(w http.ResponseWriter, _ *http.Request) {
 
 // endSession ends the browser's session as well as the application's tokens when an
 // application signs the user out through the end_session endpoint.
+//
+// Applications may send the browser there by POST. From an application on another
+// site, browsers leave the SameSite=Lax session cookie off the POST, so it is sent
+// back to end_session by GET, a top-level navigation that carries the cookie.
 func (p *Provider) endSession(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := sessionCookieValue(r); !ok && r.Method == http.MethodPost {
+			r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+			if err := r.ParseForm(); err != nil {
+				http.Error(w, "bad form", http.StatusBadRequest)
+				return
+			}
+			http.Redirect(w, r, p.basePath+"/end_session?"+r.Form.Encode(), http.StatusSeeOther)
+			return
+		}
 		p.clearSession(w, r)
 		next.ServeHTTP(w, r)
 	})
