@@ -39,3 +39,12 @@ updates:
       docker:
         patterns: ["*"]
         update-types: ["minor", "patch"]
+  # Playwright, for the browser tests (CI installs the browsers it pins).
+  - package-ecosystem: "npm"
+    directory: "/e2e/browser"
+    schedule:
+      interval: "weekly"
+    groups:
+      npm:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
