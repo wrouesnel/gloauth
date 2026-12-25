@@ -167,3 +167,33 @@ func TestClientAddress(t *testing.T) {
 		}
 	}
 }
+
+// Which forms the provider takes, by the headers the browser sent with them.
+func TestSameOrigin(t *testing.T) {
+	h := newHarness(t, config.OIDC{})
+	for name, tc := range map[string]struct {
+		origin, site string
+		want         bool
+	}{
+		"no headers":              {"", "", true},
+		"our origin":              {testIssuer, "same-origin", true},
+		"hidden origin":           {"null", "same-origin", true},
+		"hidden origin, old":      {"null", "", true},
+		"hidden origin, typed":    {"null", "none", true},
+		"hidden origin, sibling":  {"null", "same-site", false},
+		"hidden origin, cross":    {"null", "cross-site", false},
+		"other origin":            {"https://evil.example.org", "", false},
+		"other origin, says same": {"https://evil.example.org", "same-origin", false},
+	} {
+		r := httptest.NewRequest(http.MethodPost, "/login", nil)
+		if tc.origin != "" {
+			r.Header.Set("Origin", tc.origin)
+		}
+		if tc.site != "" {
+			r.Header.Set("Sec-Fetch-Site", tc.site)
+		}
+		if got := h.p.sameOrigin(r); got != tc.want {
+			t.Errorf("%s: sameOrigin = %v, want %v", name, got, tc.want)
+		}
+	}
+}

@@ -267,9 +267,11 @@ func (p *Provider) sessionCSRF(sess *session) string {
 
 // sameOrigin reports whether a form was posted from the provider's own pages, as far
 // as the browser says: other hosts under the domain count as the same site, so the
-// browser sends them the provider's cookies, but not as the same origin.
+// browser sends them the provider's cookies, but not as the same origin. An Origin
+// of "null", which browsers send when a referrer policy or privacy setting hides
+// the page's, says nothing, so Sec-Fetch-Site and the CSRF token decide.
 func (p *Provider) sameOrigin(r *http.Request) bool {
-	if origin := r.Header.Get("Origin"); origin != "" && origin != p.issuer.Scheme+"://"+p.issuer.Host {
+	if origin := r.Header.Get("Origin"); origin != "" && origin != "null" && origin != p.issuer.Scheme+"://"+p.issuer.Host {
 		return false
 	}
 	switch r.Header.Get("Sec-Fetch-Site") {
