@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rs/zerolog"
+
 	"github.com/wrouesnel/gloauth/v3/pkg/config"
 )
 
@@ -195,5 +197,33 @@ func TestSameOrigin(t *testing.T) {
 		if got := h.p.sameOrigin(r); got != tc.want {
 			t.Errorf("%s: sameOrigin = %v, want %v", name, got, tc.want)
 		}
+	}
+}
+
+// Browsers serialize the Origin in lower case and without the scheme's default
+// port, however the issuer is written in the config.
+func TestSameOriginIssuerSpelling(t *testing.T) {
+	for _, issuer := range []string{"https://Auth.Example.test", "https://auth.example.test:443", "HTTPS://AUTH.EXAMPLE.TEST/"} {
+		p, err := New(config.OIDC{Domain: "example.test", Issuer: issuer, StateDir: t.TempDir()}, users, zerolog.Nop())
+		if err != nil {
+			t.Fatalf("%s: %v", issuer, err)
+		}
+		r := httptest.NewRequest(http.MethodPost, "/login", nil)
+		r.Header.Set("Origin", "https://auth.example.test")
+		r.Header.Set("Sec-Fetch-Site", "same-origin")
+		if !p.sameOrigin(r) {
+			t.Errorf("issuer %s: the browser's Origin was refused", issuer)
+		}
+		p.Close()
+	}
+	p, err := New(config.OIDC{Domain: "example.test", Issuer: "http://auth.example.test:80", StateDir: t.TempDir()}, users, zerolog.Nop())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	r := httptest.NewRequest(http.MethodPost, "/login", nil)
+	r.Header.Set("Origin", "http://auth.example.test")
+	if !p.sameOrigin(r) {
+		t.Error("issuer http://auth.example.test:80: the browser's Origin was refused")
 	}
 }
