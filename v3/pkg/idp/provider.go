@@ -51,15 +51,17 @@ type Provider struct {
 	store       *storage
 	op          *op.Provider
 	issuer      *url.URL
-	basePath    string
-	settings    atomic.Pointer[settings]
-	adminPath   string
-	adminFresh  time.Duration // how recent an admin's password must be; 0 accepts any
-	adminMu     sync.Mutex
-	adminMtime  time.Time
-	ui          *ui
-	throttle    *throttle
-	handler     http.Handler
+	// origin is the issuer's origin as browsers send it in Origin headers.
+	origin     string
+	basePath   string
+	settings   atomic.Pointer[settings]
+	adminPath  string
+	adminFresh time.Duration // how recent an admin's password must be; 0 accepts any
+	adminMu    sync.Mutex
+	adminMtime time.Time
+	ui         *ui
+	throttle   *throttle
+	handler    http.Handler
 }
 
 // Issuer returns the issuer URL for cfg: Issuer if set, otherwise https://auth.<Domain>.
@@ -95,6 +97,7 @@ func New(cfg config.OIDC, auth Authenticator, log zerolog.Logger) (*Provider, er
 		log:      log,
 		auth:     auth,
 		issuer:   issuerURL,
+		origin:   browserOrigin(issuerURL),
 		basePath: strings.TrimSuffix(issuerURL.Path, "/"),
 		throttle: newThrottle(),
 	}
@@ -289,4 +292,18 @@ func securityHeaders(next http.Handler) http.Handler {
 			"; img-src 'self' data:; frame-ancestors 'none'")
 		next.ServeHTTP(w, r)
 	})
+}
+
+// browserOrigin serializes u's origin as browsers do (RFC 6454 section 6.1): in
+// lower case, without the scheme's default port.
+func browserOrigin(u *url.URL) string {
+	host := strings.ToLower(u.Hostname())
+	if strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
+	defaultPort := map[string]string{"https": "443", "http": "80"}[u.Scheme]
+	if port := u.Port(); port != "" && port != defaultPort {
+		host += ":" + port
+	}
+	return u.Scheme + "://" + host
 }

@@ -271,7 +271,7 @@ func (p *Provider) sessionCSRF(sess *session) string {
 // of "null", which browsers send when a referrer policy or privacy setting hides
 // the page's, says nothing, so Sec-Fetch-Site and the CSRF token decide.
 func (p *Provider) sameOrigin(r *http.Request) bool {
-	if origin := r.Header.Get("Origin"); origin != "" && origin != "null" && origin != p.issuer.Scheme+"://"+p.issuer.Host {
+	if origin := r.Header.Get("Origin"); origin != "" && origin != "null" && origin != p.origin {
 		return false
 	}
 	switch r.Header.Get("Sec-Fetch-Site") {

@@ -227,3 +227,19 @@ func TestSameOriginIssuerSpelling(t *testing.T) {
 		t.Error("issuer http://auth.example.test:80: the browser's Origin was refused")
 	}
 }
+
+func TestBrowserOrigin(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://Auth.Example.test/":     "https://auth.example.test",
+		"https://auth.example.test:443":  "https://auth.example.test",
+		"https://auth.example.test:8443": "https://auth.example.test:8443",
+		"http://auth.example.test:80":    "http://auth.example.test",
+		"http://auth.example.test:443":   "http://auth.example.test:443",
+		"http://[::1]:8080/sso":          "http://[::1]:8080",
+	} {
+		u, _ := url.Parse(in)
+		if got := browserOrigin(u); got != want {
+			t.Errorf("browserOrigin(%s) = %s, want %s", in, got, want)
+		}
+	}
+}
