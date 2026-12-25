@@ -65,7 +65,7 @@ func (h *harness) adminPost(path string, form url.Values) (*http.Response, strin
 	if _, body := h.get("/admin"); csrfPattern.MatchString(body) {
 		form.Set("csrf", csrfPattern.FindStringSubmatch(body)[1])
 	}
-	return h.post(path, form)
+	return h.formPost(path, form)
 }
 
 func (h *harness) userinfoStatus(accessToken string) int {

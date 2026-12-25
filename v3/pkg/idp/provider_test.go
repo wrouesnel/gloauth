@@ -114,6 +114,31 @@ func (h *harness) post(u string, form url.Values) (*http.Response, string) {
 	return h.do(req)
 }
 
+// formPost posts a form from one of the provider's own pages, with the headers a
+// browser sends: Sec-Fetch-Site, and the Origin that the Fetch standard derives
+// from the page's Referrer-Policy.
+func (h *harness) formPost(u string, form url.Values) (*http.Response, string) {
+	h.t.Helper()
+	req, _ := http.NewRequest(http.MethodPost, h.url(u), strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	req.Header.Set("Origin", h.formOrigin())
+	return h.do(req)
+}
+
+// formOrigin is the Origin a browser sends when one of the provider's pages posts a
+// form back to it: "null" under a no-referrer policy, its origin under the others
+// (https://fetch.spec.whatwg.org/#origin-header). The policy is the one the
+// provider's pages are served with.
+func (h *harness) formOrigin() string {
+	rec := httptest.NewRecorder()
+	securityHeaders(http.NotFoundHandler()).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/login", nil))
+	if rec.Header().Get("Referrer-Policy") == "no-referrer" {
+		return "null"
+	}
+	return h.p.issuer.Scheme + "://" + h.p.issuer.Host
+}
+
 func authorizeURL(clientID, redirect string, extra url.Values) string {
 	sum := sha256.Sum256([]byte(testVerifier))
 	q := url.Values{
@@ -155,7 +180,7 @@ func (h *harness) submitLogin(loginPath, username, password string) *http.Respon
 		h.t.Fatalf("no CSRF token in %s", body)
 	}
 	id, _ := url.Parse(loginPath)
-	resp, _ = h.post("/login", url.Values{
+	resp, _ = h.formPost("/login", url.Values{
 		"id": {id.Query().Get("id")}, "next": {id.Query().Get("next")},
 		"csrf": {m[1]}, "username": {username}, "password": {password},
 	})
