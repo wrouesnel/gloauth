@@ -95,7 +95,7 @@ func (p *Provider) loginSubmit(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if !p.checkCSRF(r) {
+	if !p.checkLoginCSRF(r) {
 		p.showLogin(w, r, http.StatusForbidden, req, c, next, "", "Your sign-in form expired. Please try again.")
 		return
 	}
@@ -241,7 +241,10 @@ func (p *Provider) csrfToken(w http.ResponseWriter, r *http.Request) string {
 		Path:     p.basePath + "/",
 		HttpOnly: true,
 		Secure:   p.secureCookies(),
-		SameSite: http.SameSiteStrictMode,
+		// Not Strict: browsers would leave it off navigations from applications on
+		// other sites, and each sign-in page they open would replace it, expiring
+		// the forms open in other tabs. Lax still keeps it off other sites' POSTs.
+		SameSite: http.SameSiteLaxMode,
 	})
 	return token
 }
@@ -254,6 +257,19 @@ func (p *Provider) checkCSRF(r *http.Request) bool {
 	if sess := p.currentSession(r, time.Now()); sess != nil {
 		return subtle.ConstantTimeCompare([]byte(p.sessionCSRF(sess)), []byte(got)) == 1
 	}
+	return cookieCSRF(r, got)
+}
+
+// checkLoginCSRF is checkCSRF for the sign-in form, which also takes the cookie's
+// token when the browser has a session: the form may have been shown before the
+// user signed in from another tab. A sibling host that set the cookie could at
+// most sign the browser in as someone whose password it has.
+func (p *Provider) checkLoginCSRF(r *http.Request) bool {
+	return p.checkCSRF(r) || cookieCSRF(r, r.PostForm.Get("csrf"))
+}
+
+// cookieCSRF reports whether got is the CSRF cookie's token.
+func cookieCSRF(r *http.Request, got string) bool {
 	cookie, err := r.Cookie(csrfCookie)
 	return err == nil && len(cookie.Value) >= 32 && subtle.ConstantTimeCompare([]byte(cookie.Value), []byte(got)) == 1
 }
